@@ -1,0 +1,22 @@
+[project]
+name = "llm-fleet-starter"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "NLTuan", email = "lthnguyen27@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "dspy>=3.5.0",
+    "matplotlib>=3.11.2",
+    "mpe2>=1.2.0",
+    "pettingzoo>=1.27.0",
+]
+
+[project.scripts]
+llm-fleet-starter = "llm_fleet_starter:main"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
