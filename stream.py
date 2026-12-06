@@ -8,13 +8,14 @@ HARBOUR_X = 0.75            # a boat whose centre gets this far east is safely i
 BANK_SLOWDOWN = 0.6         # share of the stream's speed lost between mid-stream and the bank
 
 # (low, high) ranges are drawn once per seed.  Widths are measured square to the flow.
+# The current differs in every stream: how fast it runs downstream, and how hard and which way it pushes across.
 VARIANTS = {
     # Developed on.
     "stream": {"amplitude": (0.18, 0.28), "wavelength": (1.8, 2.4), "wiggle": (0.02, 0.04),
-               "half_width": 0.27, "width_swing": 0.07, "flow": 0.16, "crosscurrent": 0.04, "rocks": 2},
+               "half_width": 0.27, "width_swing": 0.07, "flow": (0.14, 0.28), "crosscurrent": (0.04, 0.14), "rocks": 2},
     # HELD OUT: sharper bends, tighter narrows, stronger water.  Do not tune on this one.
     "stream_test": {"amplitude": (0.28, 0.34), "wavelength": (1.6, 1.9), "wiggle": (0.02, 0.04),
-                    "half_width": 0.26, "width_swing": 0.07, "flow": 0.18, "crosscurrent": 0.05, "rocks": 2},
+                    "half_width": 0.26, "width_swing": 0.07, "flow": (0.16, 0.30), "crosscurrent": (0.06, 0.15), "rocks": 2},
 }
 
 
@@ -69,12 +70,14 @@ class Stream:
 def make_stream(variant, seed):
     p, rng = VARIANTS[variant], np.random.default_rng([seed, list(VARIANTS).index(variant)])
     angle = rng.uniform(0, 2 * np.pi)
+    water = np.random.default_rng([seed, list(VARIANTS).index(variant), 1])     # separate, so maps don't change
+    flow, cross = water.uniform(*p["flow"]), water.uniform(*p["crosscurrent"])
     layout = {
         "amplitude": rng.uniform(*p["amplitude"]), "wavelength": rng.uniform(*p["wavelength"]),
         "phase": rng.uniform(0, 2 * np.pi), "wiggle": rng.uniform(*p["wiggle"]),
         "wiggle_phase": rng.uniform(0, 2 * np.pi), "half_width": p["half_width"], "width_swing": p["width_swing"],
-        "width_wavelength": rng.uniform(0.9, 1.4), "width_phase": rng.uniform(0, 2 * np.pi), "flow": p["flow"],
-        "crosscurrent": [p["crosscurrent"] * np.cos(angle), p["crosscurrent"] * np.sin(angle)], "rocks": [],
+        "width_wavelength": rng.uniform(0.9, 1.4), "width_phase": rng.uniform(0, 2 * np.pi), "flow": flow,
+        "crosscurrent": [cross * np.cos(angle), cross * np.sin(angle)], "rocks": [],
     }
     stream = Stream(layout)
     # rocks go only where the stream is wide enough to pass on both sides

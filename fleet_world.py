@@ -20,12 +20,15 @@ CONTACT_RELEASE = 0.01    # a contact is over only once the gap exceeds this
 SAFE_IMPACT = 0.08        # closing speed below which a bump does no damage
 BREAKING_IMPACT = 0.35    # a single hit at this closing speed breaks a boat; damage 1.0 = broken
 SCRAPE_DAMAGE = 0.3       # damage per second spent grinding against a bank or a rock
+FORMATION_SPACING = 0.2   # wanted distance between neighbouring boats' centres in single file
 # start places: (x, offset north of mid-stream), two abreast and two deep
 STARTS = [(-0.85, 0.09), (-0.85, -0.09), (-0.70, 0.09), (-0.70, -0.09)]
 
 MISSION = ("Bring as many of the %d boats as possible upstream (towards +x) into the harbour (x >= %.2f) of this "
-           "winding stream. Hitting a bank, a rock or another boat can damage a boat and break it."
-           % (FLEET_SIZE, HARBOUR_X))
+           "winding stream. Travel in single file: one boat behind another, with about %.1f between neighbouring "
+           "boats' centres; when a boat breaks or reaches the harbour, the others close up. Hitting a bank, a rock "
+           "or another boat can damage a boat and break it."
+           % (FLEET_SIZE, HARBOUR_X, FORMATION_SPACING))
 
 
 class StreamWorld(World):

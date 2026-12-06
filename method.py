@@ -1,0 +1,228 @@
+"""The improved LLM planner: the naive baseline's model and controller, plus nine things that can be switched on.
+
+facts      how commands are carried out (timing, the autopilot's limits, top speed)
+history    where the last few commands actually got each boat
+reasoning  the model reasons about movement and about the boats as a team before it gives targets
+review     a second call to the same model looks for faults in the proposed targets and revises them
+problems   a list of what went wrong in earlier development runs (the problems only, no remedies)
+checker    code looks for colliding or blocked paths and the model revises its targets (the code suggests nothing)
+samples    with the checker: the model writes several plans and the least faulted one is used (best of N)
+geometry   a per-boat summary of the chart and teammates (room to banks, channel ahead, rocks ahead), no advice
+predict    the model says where each boat will be at the next command, then sees how wrong it was and adjusts
+
+All of these variants are also told that the boats move at the same time.
+
+Nothing here computes routes, offsets or corrections: all of that is left to the model.  The checker (checker.py)
+computes faults in the model's plan, but not how to fix them.  Like the baseline it is
+not given the water current.
+"""
+import dspy
+import numpy as np
+
+from checker import check
+
+HISTORY = 3             # how many past commands the planner is shown
+REVISIONS = 2           # how many times the model may revise targets the checker faults
+SAMPLES = 3             # plans written per command by the best-of-N variant
+LOOK_AHEAD = (0.25, 0.5, 0.75, 1.0)
+NEARBY = 0.4            # teammates this close are listed in a boat's local view
+
+OUTPUT = "vehicle name -> (x, y), or null for none"
+STATE = "positions are (x, y), the world spans roughly -1 to 1 on each axis"
+FACTS = ("New targets are asked for every %.1f seconds and replace the old ones.  Until then an autopilot on each boat "
+         "heads straight for its target.  It does not avoid banks, rocks or other boats and does not allow for "
+         "anything that pushes the boat off its line.  Top speed through the water is %.1f units per second.")
+TASK = ("Give each vehicle the point it should head for next in order to accomplish the mission.  All vehicles move "
+        "at the same time.")
+# Compiled from failed runs on development maps.  Keep these as problems: no remedies, distances or routes.
+PROBLEMS = """Seen in earlier missions of this kind, most of which failed:
+- Many boats were damaged or broken before the second command: they start close together, and their paths to the first targets crossed or met.
+- Collisions between boats did more damage than banks and rocks together.
+- Boats sent to the same or nearly the same point ran into each other.
+- Straight lines to distant targets often crossed a bank where the stream bends, or a rock.
+- A boat sent behind or across a teammate ran into it.
+- Boats often did not get to where they were sent by the next command."""
+USE_HISTORY = ("  The history shows what earlier commands actually did; use it to judge how the boats will really "
+               "respond to the next one.")
+THINK = ("  Plan the vehicles as one team.  Before giving targets, work out how far each can get before the next "
+         "command, what could stop it ending up where it is sent, who leads and who follows, and where each "
+         "teammate's path will take it.  Keep this under 200 words.")
+REVISE = ("A check of your proposed targets against the chart and the boats' positions found the problems listed.  Give "
+          "targets that avoid them and still accomplish the mission.  All vehicles move at the same time.  A target is "
+          "only where a vehicle heads until the next command, not its final destination.")
+EXPECT = ("  Also say where you expect each vehicle to actually be when targets are next asked for.  Compare your last "
+          "expectations with where the vehicles really ended up, and adjust both your expectations and your targets.")
+REVIEW = ("Check the proposed targets before they are carried out.  Look for any vehicle whose path to its target "
+          "would hit a bank, a rock or another vehicle, vehicles sent to the same place or crossing paths, and "
+          "anything against the mission.  All vehicles move at the same time.  A target is only where a vehicle heads "
+          "until the next command, not its final destination.  Then give the targets to use, changing only what needs "
+          "changing.")
+
+
+def local_view(fleet_state):
+    """ The chart and the other boats as seen from each sailing boat.  Only rearranges what the planner already has. """
+    chart = fleet_state["banks"]
+    xs = [p["x"] for p in chart]
+    south = lambda x: float(np.interp(x, xs, [p["south_y"] for p in chart]))
+    north = lambda x: float(np.interp(x, xs, [p["north_y"] for p in chart]))
+    boats = fleet_state["vehicles"]
+    view = {}
+    for name, boat in boats.items():
+        if boat["status"] != "sailing":
+            continue
+        x, y = boat["position"]
+        near = {}
+        for other, b in boats.items():
+            if other != name and b["status"] != "in harbour":
+                dx, dy = b["position"][0] - x, b["position"][1] - y
+                if (dx ** 2 + dy ** 2) ** 0.5 < NEARBY:
+                    near[other] = {"ahead_by": round(dx, 2), "north_by": round(dy, 2),
+                                   "distance": round((dx ** 2 + dy ** 2) ** 0.5, 2),
+                                   "status": b["status"]}
+        view[name] = {
+            "room_to_south_bank": round(y - south(x), 2), "room_to_north_bank": round(north(x) - y, 2),
+            "channel_ahead [x, south_y, north_y]": [[round(min(x + d, 1.0), 2), round(south(min(x + d, 1.0)), 2),
+                                                     round(north(min(x + d, 1.0)), 2)] for d in LOOK_AHEAD],
+            "rocks_ahead": [{"at": r["at"], "ahead_by": round(r["at"][0] - x, 2),
+                             "north_by": round(r["at"][1] - y, 2), "radius": r["radius"]}
+                            for r in fleet_state["rocks"] if 0 < r["at"][0] - x < LOOK_AHEAD[-1] + 0.1],
+            "teammates_nearby": near}
+    return view
+
+
+def signature(instructions, facts, history, extra_inputs=(), extra_outputs=(), predict=False, problems=False,
+              geometry=False):
+    fields = {"mission": (str, dspy.InputField())}
+    if facts:
+        fields["how_commands_work"] = (str, dspy.InputField())
+    if problems:
+        fields["known_problems"] = (str, dspy.InputField())
+    if history:
+        fields["history"] = (list, dspy.InputField(desc="earlier commands and their results, oldest first"))
+    if predict:
+        fields["last_expectation"] = (dict, dspy.InputField(
+            desc="what you expected of the last command against what happened; empty on the first command"))
+    fields["fleet_state"] = (dict, dspy.InputField(desc=STATE))
+    if geometry:
+        fields["local_view"] = (dict, dspy.InputField(
+            desc="for each sailing vehicle: room to the banks, the channel ahead, rocks ahead and nearby vehicles, "
+                 "worked out from the same chart and positions"))
+    for name, kind, desc in extra_inputs:
+        fields[name] = (kind, dspy.InputField(desc=desc))
+    for name, kind, desc in extra_outputs:
+        fields[name] = (kind, dspy.OutputField(desc=desc))
+    fields["targets"] = (dict[str, tuple[float, float] | None], dspy.OutputField(desc=OUTPUT))
+    if predict:
+        fields["expected"] = (dict[str, tuple[float, float] | None], dspy.OutputField(
+            desc="vehicle name -> (x, y) where it will be when targets are next asked for"))
+    return dspy.Signature(fields, instructions)
+
+
+class Planner:
+    uses_llm = True
+
+    def __init__(self, facts=False, history=False, reasoning=False, review=False, predict=False,
+                 problems=False, checker=False, samples=1, geometry=False, seconds_per_command=2.5, top_speed=0.5):
+        self.use_facts, self.use_history, self.review, self.predict = facts, history, review, predict
+        self.problems, self.checker, self.samples, self.geometry = problems, checker, samples, geometry
+        self.revise = dspy.Predict(signature(
+            REVISE, facts, history, problems=problems, geometry=geometry, extra_inputs=[
+                ("proposed_targets", dict, "the targets that were checked"),
+                ("problems_found", list, "faults the check found")]))
+        self.top_speed = top_speed
+        self.set_interval(seconds_per_command)
+        task = TASK + (USE_HISTORY if history else "") + (EXPECT if predict else "")
+        if reasoning:
+            self.plan = dspy.ChainOfThought(signature(task + THINK, facts, history, predict=predict, problems=problems,
+                                                                geometry=geometry))
+        else:
+            self.plan = dspy.Predict(signature(task, facts, history, predict=predict, problems=problems,
+                                                    geometry=geometry))
+        self.check = dspy.Predict(signature(
+            REVIEW, facts, history, extra_inputs=[("proposed_targets", dict, "the targets under review")],
+            extra_outputs=[("problems", str, "what is wrong with the proposal, briefly")], problems=problems,
+            geometry=geometry))
+        self.reset()
+
+    def set_interval(self, seconds):
+        """ The time between commands, as stated to the model. """
+        self.facts = FACTS % (seconds, self.top_speed)
+
+    def reset(self):
+        """ Forget everything: call before each run. """
+        self.history, self.targets, self.expected, self.before = [], {}, {}, None
+
+    def remember(self, boats):
+        """ Records what the targets in force since the last call did to each boat. """
+        if self.before is not None:
+            entry = {}
+            for name, boat in boats.items():
+                old = self.before[name]
+                if old["status"] != "sailing":
+                    continue
+                entry[name] = {"was_at": old["position"], "sent_to": self.targets.get(name),
+                               "ended_at": boat["position"], "status": boat["status"]}
+                if "damage" in boat:
+                    entry[name]["damage_gained"] = round(boat["damage"] - old["damage"], 2)
+                if self.expected.get(name) is not None:
+                    entry[name]["expected_at"] = self.expected[name]
+            self.history = (self.history + [entry])[-HISTORY:]
+        self.before = boats
+
+    def __call__(self, mission, fleet_state):
+        boats = {name: {k: v for k, v in boat.items() if k != "current_here"}
+                 for name, boat in fleet_state["vehicles"].items()}
+        self.remember(boats)
+        inputs = {"mission": mission, "fleet_state": {**fleet_state, "vehicles": boats}}
+        if self.use_facts:
+            inputs["how_commands_work"] = self.facts
+        if self.problems:
+            inputs["known_problems"] = PROBLEMS
+        if self.use_history:
+            inputs["history"] = self.history
+        if self.geometry:
+            inputs["local_view"] = local_view(inputs["fleet_state"])
+        if self.predict:
+            inputs["last_expectation"] = self.history[-1] if self.expected else {}
+        self.expected = {}          # stays empty if this call fails
+        answer = self.plan(**inputs)
+        targets, notes = dict(answer.targets), {}
+        if getattr(answer, "reasoning", None):
+            notes["reasoning"] = str(answer.reasoning)
+        if self.predict:
+            self.expected = notes["expected"] = dict(answer.expected)
+        if self.review:
+            notes["proposed"] = targets
+            try:
+                checked = self.check(**inputs, proposed_targets=targets)
+                targets, notes["problems"] = dict(checked.targets), checked.problems
+            except Exception as error:          # unusable review: carry out the proposal
+                notes["review_error"] = "%s: %s" % (type(error).__name__, str(error)[:200])
+        if self.checker:
+            candidates = [targets]
+            rollout = getattr(dspy.settings.lm, "kwargs", {}).get("rollout_id") or 0
+            for k in range(1, self.samples):        # independent plans: a different cache slot each
+                try:
+                    candidates.append(dict(self.plan(**inputs, config={"rollout_id": rollout * 1000 + k}).targets))
+                except Exception as error:
+                    notes["sample_error"] = "%s: %s" % (type(error).__name__, str(error)[:200])
+            faults = [check(inputs["fleet_state"], t) for t in candidates]
+            pick = min(range(len(faults)), key=lambda i: len(faults[i]))        # ties go to the earliest plan
+            if self.samples > 1:
+                notes["samples"] = [len(f) for f in faults]
+            targets = candidates[pick]
+            notes["proposed"], notes["checks"] = candidates[0], [faults[pick]]
+            best, fewest = targets, len(faults[pick])
+            while notes["checks"][-1] and len(notes["checks"]) <= REVISIONS:
+                try:
+                    targets = dict(self.revise(**inputs, proposed_targets=targets,
+                                               problems_found=notes["checks"][-1]).targets)
+                except Exception as error:      # unusable revision: carry out what we have
+                    notes["revise_error"] = "%s: %s" % (type(error).__name__, str(error)[:200])
+                    break
+                notes["checks"].append(check(inputs["fleet_state"], targets))
+                if len(notes["checks"][-1]) <= fewest:
+                    best, fewest = targets, len(notes["checks"][-1])
+            targets = best          # revisions can make things worse: use the model's least faulted attempt
+        self.targets = {name: point for name, point in targets.items() if point is not None}
+        return dspy.Prediction(targets=targets, notes=notes)
