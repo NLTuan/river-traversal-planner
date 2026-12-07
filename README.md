@@ -16,6 +16,9 @@ target point for each boat, a simple controller drives the boats there, and MPE2
 | `checker.py` | finds colliding or blocked paths in proposed targets, for the model to fix |
 | `metrics.py` | formation error, near misses and clearances, computed from a run log |
 | `evaluate.py` | runs planners over the same maps and writes the result tables |
+| `rate_sweep.py` | runs the hand-coded planners at several command rates |
+| `report_data.py` | writes every figure and table of the report from the run logs |
+| `plots.py` | quick bar charts from run logs |
 | `viz.py` | plots logged runs |
 | `view.py` | stream display for live runs, replays and GIFs |
 
@@ -85,10 +88,38 @@ that the boats move at the same time.
 | `problems_checker` | yes, plus known problems | | | code check, up to 2 revisions | |
 | `context_reasoning` | yes | yes | yes | | |
 | `full` | yes | yes | yes | yes | |
+| `geometry_bestof` | per-boat view | | | code check on 3 plans, best one used, up to 2 revisions | |
+| `geometry_sequential` | per-boat view | | | code check, up to 2 revisions | one call per boat, lead first, each sees the earlier targets |
+| `geometry_bestof_formation`, `geometry_sequential_formation` | as above | | | the check also faults targets not in single file | |
+| `geometry_bestof5` | per-boat view | | | as `geometry_bestof` with 5 plans | |
+| `current`, `geometry_current`, `geometry_bestof_current` | water velocity at each boat's position | | | | |
+| `strategy`, `geometry_strategy`, `geometry_bestof_strategy` | a menu of named strategies | | | | |
+
+Names are built from parts in `VARIANT_PARTS` in `run.py`.  The final evaluation covers `llm`, `facts`, `history`, `reasoning`,
+`predict`, `problems`, `checker`, `problems_checker`, `geometry`, `bestof`, `geometry_checker`, `geometry_bestof` and
+`geometry_sequential`; the others are development pilots (`stream` seeds 100-119).
 
 With the checker, the attempt with the fewest faults is carried out.  The known problems (`PROBLEMS` in `method.py`) list failures seen on development maps, without remedies.
 
 `evaluate.py --workers 2` needs `OLLAMA_NUM_PARALLEL=2` on the Ollama server to be any faster (about 1.2x here).
+
+## Reproducing the report
+
+The best variant is `geometry_bestof`.  Everything below runs on a local Ollama server with `qwen4:35b-a3b-q4_K_M`;
+`cache/` holds every LLM response used, so reruns with the same trial numbers replay without the model.
+
+```
+# final evaluation: 25 maps x 2 trials x both recipes (resumable; hand-coded planners need no LLM)
+uv run python evaluate.py --variants stream stream_test --planners potential potential_current centreline --seeds 25 --out runs/final
+uv run python evaluate.py --variants stream stream_test --planners llm geometry_bestof geometry checker --seeds 25 --trials 2 --workers 2 --out runs/final
+# ... likewise for the other planners listed above
+# development pilots
+uv run python evaluate.py --variants stream --planners llm geometry_bestof_formation geometry_sequential --first-seed 100 --seeds 20 --trials 1 --out runs/pilot2
+uv run python rate_sweep.py                  # hand-coded planners at several command rates -> runs/rate_sweep.csv
+uv run python report_data.py                 # all figures and tables -> report/figures, report/tables
+```
+
+`report/main.tex` includes those figures and tables; upload `report/` to Overleaf to build it.
 
 ## Variants
 
@@ -98,4 +129,4 @@ The trial number selects an independent set of cached LLM responses.
 
 ## Coding assistants
 
-Claude Code.
+Claude Code (Anthropic) wrote most of the code and the report under our direction; every number in the report is produced by `report_data.py` from the run logs.

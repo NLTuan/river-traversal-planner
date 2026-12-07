@@ -35,7 +35,7 @@ Four paddle boats must travel up a winding stream to a harbour in single file, a
 while a small local language model (Qwen4 35B-A3B, 4-bit) chooses where each boat should head every 2.5\,s.
 The naive controller, which receives the mission and the boats' state and returns four target points, gets
 $0.32\pm0.23$ of the four boats into the harbour on development maps and \emph{none} on held-out maps.
-We tried eleven LLM-side variants in the final evaluation (and several more in pilots), with the model, mission and low-level controller fixed.
+We tried twelve LLM-side variants in the final evaluation (and several more in pilots), with the model, mission and low-level controller fixed.
 Prompt-level aids (stating how commands are carried out, a history of past commands, reasoning, expected-versus-actual
 predictions, a list of known problems, current readings, a strategy menu) did not help measurably.
 Two aids that move geometric work out of the model did: a per-boat summary of the chart (room to the banks, the channel
@@ -43,6 +43,8 @@ ahead, rocks ahead, nearby teammates) and a code \emph{checker} that reports whi
 or would collide, after which the model revises its plan, combined with choosing the least faulted of three sampled plans.
 Together they reach $1.64\pm0.53$ boats in on development maps and $0.66\pm0.36$ on held-out maps, at roughly nine to eleven times
 the number of LLM requests.
+Planning the boats one at a time, lead first, with each boat's plan shown the earlier targets, was added after a pilot favoured it;
+on fresh maps it reached $1.32\pm0.43$ and $0.40\pm0.20$, clearly above the baseline but not above best of 3.
 They do \emph{not} improve formation quality, and a hand-coded potential field still beats them by a wide margin
 ($3.88$ and $2.84$ boats in); at the same one-command-per-2.5\,s rate the potential field falls to
 $1.20\pm0.49$ and $0.56\pm0.42$, which is about where the best LLM variant sits.
@@ -69,7 +71,7 @@ other boats; and boats that hit things take damage and eventually break.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item built a stream world with a hidden current and two map recipes, one held out for testing (Section~\ref{sec:env});
 \item implemented a naive LLM baseline and two hand-coded planners that use no LLM (Section~\ref{sec:baselines});
-\item built eleven LLM-side variants on top of the \emph{same} model and controller and ran all of them, plus the baseline, on
+\item built twelve LLM-side variants on top of the \emph{same} model and controller and ran all of them, plus the baseline, on
       25 fresh maps $\times$ 2 trials on each map recipe (Sections~\ref{sec:method} and~\ref{sec:results});
 \item analysed how boats fail (Section~\ref{sec:failures}) and what did not work (Section~\ref{sec:negative}).
 \end{itemize}
@@ -236,10 +238,13 @@ Figure~\ref{fig:arch} shows the full system.
   revisions sometimes made plans worse.
 \item[\emph{best of 3}] three independent plans per command (separate cache slots); the checker counts faults in each, the least
   faulted proceeds to revision.
+\item[\emph{one boat at a time}] instead of one call for all four boats, one call per boat, in order from the boat furthest up the stream;
+  each call is shown the targets already chosen for the boats ahead of it. The checker and revisions then run on the whole plan.
 \end{description}
 All improved variants also add ``All vehicles move at the same time'' to the instruction.
-\emph{Review} (a second LLM call that criticises its own plan), \emph{current readings} and a \emph{strategy menu} were tried in
-pilots only (Section~\ref{sec:negative}).
+\emph{Review} (a second LLM call that criticises its own plan), \emph{current readings}, a \emph{strategy menu},
+\emph{formation faults} (the checker also reporting targets that are not in single file about 0.2 apart) and \emph{best of 5}
+were tried in pilots only (Section~\ref{sec:negative}).
 
 \paragraph{Is the checker cheating?}
 It is hand-written code, so an honest reading is that this is a verifier of the LLM's output, one of the ideas the assignment
@@ -271,7 +276,7 @@ stretches (a survivorship effect that flatters them).
 The unit is the map: trials on one map are averaged, then we report the mean over maps with a 95\,\% interval
 ($1.96$ standard errors).
 Differences between variants use the same maps (paired), so they are tighter than the intervals of the separate means.
-We ran eleven variants and did not correct for multiple comparisons.
+We ran twelve variants and did not correct for multiple comparisons.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Results}\label{sec:results}
@@ -329,6 +334,10 @@ Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the
   best of 3 adds on top of that, most clearly with geometry ($+1.32$ against $+0.72$).
 \item \textbf{Best of 3 without geometry} is no better than geometry + checker on development maps and small on held-out maps;
   the two aids seem to address different weaknesses (what the model sees, and which of its plans it commits to).
+\item \textbf{One boat at a time} was added after a development pilot in which it had the highest total (30 boats of 80, against 26 for
+  best of 3). On fresh maps it is $+1.00\pm0.36$ (better on 18 maps, worse on 1) and $+0.40\pm0.20$ (better on 12, never worse) against the
+  baseline, but below best of 3 ($-0.32\pm0.34$ and $-0.26\pm0.38$ against it, so not distinguishable). The pilot ranking did not
+  hold up, an example of picking the best of several noisy pilots.
 \item \textbf{Known problems} help a little when added to the checker on development maps ($+0.60$ against $+0.40$) and not on
   held-out maps, and the list was written from development failures, so we do not count this.
 \end{itemize}
@@ -340,7 +349,7 @@ Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the
 \caption{Boats in against LLM requests per run. The best variant uses about nine to eleven times the baseline's requests.}\label{fig:cost}
 \end{figure}
 The baseline makes 4.1 requests per run (3.4 on held-out maps).
-The checker variants make 18--22, best of 3 makes 32--38, and the geometry view adds almost nothing (4.8).
+The checker variants make 18--22, best of 3 makes 32--38, planning one boat at a time 36--38, and the geometry view adds almost nothing (4.8).
 Geometry is therefore the cheapest improvement per request, and the full combination the most expensive; in the development pilots the best
 variant took roughly six times the baseline's LLM time per run.
 
@@ -477,6 +486,12 @@ Table~\ref{tab:pilot} lists the pilots; all pilot differences are within noise.
 \item \textbf{Strategy menu} (single file, staggered release, hold): the model picked ``single file'' at every first command
   and rarely held a boat back (at most 28 of the best variant's 126 commands did); boats in fell for geometry (7 of 80 against 16) and the best variant (22 against 26).
   Naming a strategy is not the same as carrying it out.
+\item \textbf{Formation faults} (the checker also faults neighbouring targets that are not in single file about 0.2 apart, in the
+  mission's own words, with no suggested fix): 22 boats in of 80 on the best-of-3 variant against 26 without, and 14 against 30 for
+  one boat at a time. Formation error stayed at 0.18 for best of 3 and fell to 0.16 only where fewer boats arrived, which the
+  survivorship effect would also produce. About half of the baseline's and best variant's logged plans had such a fault, yet the
+  model did not repair them.
+\item \textbf{Best of 5 instead of best of 3}: 23 boats in of 80 against 26, at 40 requests per run against 28. More samples did not help.
 \item \textbf{Replanning every 10 steps instead of 25} (Table~\ref{tab:rate10}): no reliable gain for the baseline; the checker
   variant improved from 0.65 to 0.85 boats in at twice the cost, within noise.
 \item \textbf{Cost of revision:} revisions sometimes made plans worse (for example 4, then 6, then 7 faults), so the code keeps
