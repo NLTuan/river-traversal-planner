@@ -1,4 +1,4 @@
-"""The improved LLM planner: the naive baseline's model and controller, plus nine things that can be switched on.
+"""The improved LLM planner: the naive baseline's model and controller, plus eleven things that can be switched on.
 
 facts      how commands are carried out (timing, the autopilot's limits, top speed)
 history    where the last few commands actually got each boat
@@ -8,13 +8,15 @@ problems   a list of what went wrong in earlier development runs (the problems o
 checker    code looks for colliding or blocked paths and the model revises its targets (the code suggests nothing)
 samples    with the checker: the model writes several plans and the least faulted one is used (best of N)
 geometry   a per-boat summary of the chart and teammates (room to banks, channel ahead, rocks ahead), no advice
+strategy   a short list of named ways to organise the boats (single file, staggered release, hold); the model picks one
+current    the speed and direction of the water at each sailing boat (a reading, no advice)
 predict    the model says where each boat will be at the next command, then sees how wrong it was and adjusts
 
 All of these variants are also told that the boats move at the same time.
 
 Nothing here computes routes, offsets or corrections: all of that is left to the model.  The checker (checker.py)
-computes faults in the model's plan, but not how to fix them.  Like the baseline it is
-not given the water current.
+computes faults in the model's plan, but not how to fix them.  Unless the current switch is on,
+it is not given the water current (the baseline never is).
 """
 import dspy
 import numpy as np
@@ -42,6 +44,12 @@ PROBLEMS = """Seen in earlier missions of this kind, most of which failed:
 - Straight lines to distant targets often crossed a bank where the stream bends, or a rock.
 - A boat sent behind or across a teammate ran into it.
 - Boats often did not get to where they were sent by the next command."""
+# A menu of named strategies the model may choose from and carry out itself.  Descriptions say what each one is, with
+# no distances, offsets or routes.
+STRATEGIES = """single file: the boats form one line along the stream.  The lead boat heads up the stream, and every other boat heads for the place of the boat directly ahead of it, so the line follows its leader.
+staggered release: boats leave one at a time.  The lead boat advances while the others stay where they are until it has cleared them, then the next one goes.
+hold: a boat that should stay put is given its own current position as its target.  A boat given no target stops paddling and drifts with the water.
+Choose the strategy that suits the situation now; you may change strategy between commands, and mix them for different boats."""
 USE_HISTORY = ("  The history shows what earlier commands actually did; use it to judge how the boats will really "
                "respond to the next one.")
 THINK = ("  Plan the vehicles as one team.  Before giving targets, work out how far each can get before the next "
@@ -91,7 +99,7 @@ def local_view(fleet_state):
 
 
 def signature(instructions, facts, history, extra_inputs=(), extra_outputs=(), predict=False, problems=False,
-              geometry=False):
+              geometry=False, current=False, strategy=False, no_strategy_output=False):
     fields = {"mission": (str, dspy.InputField())}
     if facts:
         fields["how_commands_work"] = (str, dspy.InputField())
@@ -107,10 +115,17 @@ def signature(instructions, facts, history, extra_inputs=(), extra_outputs=(), p
         fields["local_view"] = (dict, dspy.InputField(
             desc="for each sailing vehicle: room to the banks, the channel ahead, rocks ahead and nearby vehicles, "
                  "worked out from the same chart and positions"))
+    if strategy:
+        fields["strategies"] = (str, dspy.InputField(desc="ways of organising the vehicles that you may use"))
+    if current:
+        fields["water_current"] = (dict, dspy.InputField(
+            desc="for each sailing vehicle: the velocity (x, y) of the water at its position, which pushes it"))
     for name, kind, desc in extra_inputs:
         fields[name] = (kind, dspy.InputField(desc=desc))
     for name, kind, desc in extra_outputs:
         fields[name] = (kind, dspy.OutputField(desc=desc))
+    if strategy and not no_strategy_output:
+        fields["strategy"] = (str, dspy.OutputField(desc="which strategy you are using for each vehicle, briefly"))
     fields["targets"] = (dict[str, tuple[float, float] | None], dspy.OutputField(desc=OUTPUT))
     if predict:
         fields["expected"] = (dict[str, tuple[float, float] | None], dspy.OutputField(
@@ -122,11 +137,13 @@ class Planner:
     uses_llm = True
 
     def __init__(self, facts=False, history=False, reasoning=False, review=False, predict=False,
-                 problems=False, checker=False, samples=1, geometry=False, seconds_per_command=2.5, top_speed=0.5):
+                 problems=False, checker=False, samples=1, geometry=False, current=False, strategy=False,
+                 seconds_per_command=2.5, top_speed=0.5):
         self.use_facts, self.use_history, self.review, self.predict = facts, history, review, predict
         self.problems, self.checker, self.samples, self.geometry = problems, checker, samples, geometry
+        self.current, self.strategy = current, strategy
         self.revise = dspy.Predict(signature(
-            REVISE, facts, history, problems=problems, geometry=geometry, extra_inputs=[
+            REVISE, facts, history, problems=problems, geometry=geometry, current=current, strategy=strategy, no_strategy_output=True, extra_inputs=[
                 ("proposed_targets", dict, "the targets that were checked"),
                 ("problems_found", list, "faults the check found")]))
         self.top_speed = top_speed
@@ -134,14 +151,14 @@ class Planner:
         task = TASK + (USE_HISTORY if history else "") + (EXPECT if predict else "")
         if reasoning:
             self.plan = dspy.ChainOfThought(signature(task + THINK, facts, history, predict=predict, problems=problems,
-                                                                geometry=geometry))
+                                                                geometry=geometry, current=current, strategy=strategy))
         else:
             self.plan = dspy.Predict(signature(task, facts, history, predict=predict, problems=problems,
-                                                    geometry=geometry))
+                                                    geometry=geometry, current=current, strategy=strategy))
         self.check = dspy.Predict(signature(
             REVIEW, facts, history, extra_inputs=[("proposed_targets", dict, "the targets under review")],
             extra_outputs=[("problems", str, "what is wrong with the proposal, briefly")], problems=problems,
-            geometry=geometry))
+            geometry=geometry, current=current, strategy=strategy, no_strategy_output=True))
         self.reset()
 
     def set_interval(self, seconds):
@@ -172,6 +189,8 @@ class Planner:
     def __call__(self, mission, fleet_state):
         boats = {name: {k: v for k, v in boat.items() if k != "current_here"}
                  for name, boat in fleet_state["vehicles"].items()}
+        water = {name: [round(float(c), 2) for c in boat["current_here"]]
+                 for name, boat in fleet_state["vehicles"].items() if boat["status"] == "sailing"}
         self.remember(boats)
         inputs = {"mission": mission, "fleet_state": {**fleet_state, "vehicles": boats}}
         if self.use_facts:
@@ -180,6 +199,10 @@ class Planner:
             inputs["known_problems"] = PROBLEMS
         if self.use_history:
             inputs["history"] = self.history
+        if self.strategy:
+            inputs["strategies"] = STRATEGIES
+        if self.current:
+            inputs["water_current"] = water
         if self.geometry:
             inputs["local_view"] = local_view(inputs["fleet_state"])
         if self.predict:
@@ -187,6 +210,8 @@ class Planner:
         self.expected = {}          # stays empty if this call fails
         answer = self.plan(**inputs)
         targets, notes = dict(answer.targets), {}
+        if getattr(answer, "strategy", None):
+            notes["strategy"] = str(answer.strategy)
         if getattr(answer, "reasoning", None):
             notes["reasoning"] = str(answer.reasoning)
         if self.predict:

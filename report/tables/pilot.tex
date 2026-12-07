@@ -1,0 +1,26 @@
+\begin{tabular}{@{}l r r r r@{}}\toprule
+Variant & Maps & Boats in & Baseline, same maps & LLM req. \\\midrule
+Naive LLM (baseline) & 20 & 0.40 & 0.40 & 4.0 \\
+{+} facts & 10 & 0.60 & 0.20 & 3.6 \\
+{+} history & 10 & 0.60 & 0.20 & 5.6 \\
+{+} reasoning & 10 & 0.20 & 0.20 & 4.6 \\
+{+} review (second call) & 10 & 0.40 & 0.20 & 8.6 \\
+{+} predict & 10 & 0.50 & 0.20 & 3.3 \\
+{+} predict {+} facts & 10 & 0.60 & 0.20 & 4.1 \\
+{+} facts {+} history {+} reasoning & 10 & 0.30 & 0.20 & 5.3 \\
+{+} facts {+} history {+} reasoning {+} review & 10 & 0.50 & 0.20 & 10.8 \\
+{+} known problems & 20 & 0.35 & 0.40 & 4.8 \\
+{+} known problems {+} reasoning & 20 & 0.55 & 0.40 & 4.8 \\
+{+} checker & 20 & 0.65 & 0.40 & 13.1 \\
+{+} problems {+} checker & 20 & 0.75 & 0.40 & 17.9 \\
+{+} geometry & 20 & 0.80 & 0.40 & 4.8 \\
+{+} geometry {+} checker & 20 & 0.95 & 0.40 & 13.6 \\
+{+} checker {+} best of 3 & 20 & 0.90 & 0.40 & 25.2 \\
+{+} geometry {+} checker {+} best of 3 & 20 & 1.30 & 0.40 & 28.0 \\
+{+} current readings & 20 & 0.45 & 0.40 & 3.1 \\
+{+} geometry {+} current readings & 20 & 0.80 & 0.40 & 4.1 \\
+{+} geometry {+} checker {+} best of 3 {+} current readings & 20 & 1.45 & 0.40 & 26.5 \\
+{+} strategy menu & 20 & 0.40 & 0.40 & 3.6 \\
+{+} geometry {+} strategy menu & 20 & 0.35 & 0.40 & 4.2 \\
+{+} geometry {+} checker {+} best of 3 {+} strategy menu & 20 & 1.10 & 0.40 & 27.1 \\
+\bottomrule\end{tabular}

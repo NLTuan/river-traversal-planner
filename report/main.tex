@@ -1,0 +1,599 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,fit,backgrounds}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+% numbers computed by report_data.py (macros such as \firstFaultNaiveDev)
+\input{tables/numbers}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,columns=fullflexible,
+        backgroundcolor=\color{black!3},showstringspaces=false,xleftmargin=0pt}
+
+\title{Verifying and Summarising for a Small LLM:\\ Convoy Control Through a Winding Stream}
+\author{COMP 598 final project (hard problem C: formation control and obstacle avoidance)\\[2pt]
+        \textit{Student name and ID to be filled in}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Four paddle boats must travel up a winding stream to a harbour in single file, against a current they are not told about,
+while a small local language model (Qwen4 35B-A3B, 4-bit) chooses where each boat should head every 2.5\,s.
+The naive controller, which receives the mission and the boats' state and returns four target points, gets
+$0.32\pm0.23$ of the four boats into the harbour on development maps and \emph{none} on held-out maps.
+We tried eleven LLM-side variants in the final evaluation (and several more in pilots), with the model, mission and low-level controller fixed.
+Prompt-level aids (stating how commands are carried out, a history of past commands, reasoning, expected-versus-actual
+predictions, a list of known problems, current readings, a strategy menu) did not help measurably.
+Two aids that move geometric work out of the model did: a per-boat summary of the chart (room to the banks, the channel
+ahead, rocks ahead, nearby teammates) and a code \emph{checker} that reports which proposed paths hit a bank or rock
+or would collide, after which the model revises its plan, combined with choosing the least faulted of three sampled plans.
+Together they reach $1.64\pm0.53$ boats in on development maps and $0.66\pm0.36$ on held-out maps, at roughly nine to eleven times
+the number of LLM requests.
+They do \emph{not} improve formation quality, and a hand-coded potential field still beats them by a wide margin
+($3.88$ and $2.84$ boats in); at the same one-command-per-2.5\,s rate the potential field falls to
+$1.20\pm0.49$ and $0.56\pm0.42$, which is about where the best LLM variant sits.
+We analyse where and why boats break and report all negative results.
+\end{abstract}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+Language models are attractive as mission-level planners for small fleets: they read a situation described in text and
+return structured commands.
+They are also unreliable at the geometry that fleet control depends on, such as whether two straight paths meet, whether a
+line crosses a river bank, or how far a boat will really get in the next few seconds.
+We study this on a deliberately small problem, a convoy of four boats in a winding stream, because it makes failures easy to
+see and to count.
+
+\textbf{Related work.} Language models have been used to write robot programs (Code as Policies~\cite{cap}), to decompose and allocate tasks across robots (SMART-LLM~\cite{smart}) and to let robots negotiate in dialogue (RoCo~\cite{roco}); classical formation control uses behaviour-based potential fields~\cite{balch}, which is our hand-coded comparison. We build on PettingZoo~\cite{pz} and the MPE particle environments~\cite{mpe}, and call the model through DSPy~\cite{dspy}.
+
+\textbf{Hard problem.} We chose problem C: keep several vehicles in a useful formation through a cluttered environment and get
+them to the goal.
+Our formation is single file with 0.2 between neighbouring boat centres; our clutter is two rocks, the stream banks and the
+other boats; and boats that hit things take damage and eventually break.
+
+\textbf{What we did.}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item built a stream world with a hidden current and two map recipes, one held out for testing (Section~\ref{sec:env});
+\item implemented a naive LLM baseline and two hand-coded planners that use no LLM (Section~\ref{sec:baselines});
+\item built eleven LLM-side variants on top of the \emph{same} model and controller and ran all of them, plus the baseline, on
+      25 fresh maps $\times$ 2 trials on each map recipe (Sections~\ref{sec:method} and~\ref{sec:results});
+\item analysed how boats fail (Section~\ref{sec:failures}) and what did not work (Section~\ref{sec:negative}).
+\end{itemize}
+
+\textbf{Summary of findings.}
+(i)~Only variants that hand the model derived geometry or an external check of its plan improve on the baseline; adding words
+to the prompt does not.
+(ii)~The best variant raises boats in from $0.32$ to $1.64$ (development) and from $0.00$ to $0.66$ (held out), but never
+brings more than 18\,\% of runs to all four boats in on development maps and 0\,\% on held-out maps.
+(iii)~Formation error is unchanged for every LLM variant.
+(iv)~A simple potential field is far better, and much of its advantage comes from commanding every step rather than every 25.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Environment}\label{sec:env}
+The world is built on PettingZoo's MPE2 particle simulator (version 1.2.0); the LLM calls go through DSPy (3.5.0).
+We added solid banks and rocks, a current, collision damage, docking in the harbour, and a procedural stream generator.
+
+\paragraph{World.}
+Boats are discs of radius 0.05 with two paddles (left and right) and a top speed of 0.5 through the water; a simulation step
+is 0.1\,s.
+The stream is a band whose centre line is a sine wave plus a smaller second harmonic, and whose width varies along its length.
+Boats start in a $2\times2$ block at the west end ($x=-0.85$ and $-0.70$, offsets $\pm0.09$ from the stream's centre) and must
+reach the harbour, which starts at $x=0.75$.
+Two rocks (radius 0.05) lie in the stream where it is wide enough to pass on both sides.
+
+\paragraph{Current.}
+The water flows downstream along the bends, fastest mid-stream and 60\,\% slower at the banks, and a uniform crosscurrent of
+random direction is added.
+Both strengths are drawn once per seed.
+Figure~\ref{fig:current} shows one map of each recipe.
+Boats are not told about the current; the controller does not know about it either, so boats settle downstream of their targets.
+This is the \emph{challenge}: a controller that heads straight for its targets drifts into banks, rocks and teammates.
+
+\paragraph{Damage.}
+Contacts are hard.
+A bump at closing speed below 0.08 does no damage, a hit above 0.35 breaks a boat in one go, and grinding against a bank or
+rock costs 0.3 damage per second; damage 1.0 is a broken boat, which stays where it is as a wreck and still blocks others.
+
+\paragraph{Mission.}
+The text given to every planner is: \emph{``Bring as many of the 4 boats as possible upstream (towards +x) into the harbour
+($x\ge0.75$) of this winding stream. Travel in single file: one boat behind another, with about 0.2 between neighbouring
+boats' centres; when a boat breaks or reaches the harbour, the others close up. Hitting a bank, a rock or another boat can
+damage a boat and break it.''}
+A run ends when no boat is still sailing, after 500 steps, or when no sailing boat has moved more than 0.02 in 100 steps.
+
+\paragraph{Map recipes.}
+A \emph{map} is one seed of a recipe.
+\texttt{stream} is the development recipe and \texttt{stream\_test} is held out: sharper, closer bends, a slightly narrower
+channel, and stronger water.
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}\toprule
+ & \texttt{stream} (development) & \texttt{stream\_test} (held out)\\\midrule
+bend height & 0.18--0.28 & 0.28--0.34\\
+bend length & 1.8--2.4 & 1.6--1.9\\
+half width & 0.27 & 0.26\\
+downstream flow & 0.14--0.28 & 0.16--0.30\\
+crosscurrent & 0.04--0.14 & 0.06--0.15\\\bottomrule
+\end{tabular}
+\end{center}
+Nothing in the LLM-side method was developed on \texttt{stream\_test}; its seeds were first used in the final evaluation.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_current.png}
+\caption{One map of each recipe (seed 3), with the water current drawn as arrows coloured by speed. Boats start at the
+left and must reach the shaded harbour. Brown discs are rocks. The held-out recipe has sharper bends and a faster, more
+varied current.}\label{fig:current}
+\end{figure}
+
+\paragraph{What the planner may know.}
+Following the assignment's information rule, planners get what a fleet could plausibly have:
+a \emph{chart} known in advance (bank positions every 0.15 along $x$, the rocks, where the harbour starts), and
+\emph{live} readings (each boat's position, heading, damage and status).
+They do \emph{not} get the water current, the centre line of the stream, or anything about the future.
+(The two hand-coded comparisons below read the current at each boat; this is stated wherever it matters.)
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Baselines}\label{sec:baselines}
+\paragraph{Controller.}
+Every LLM variant and the baseline share one deterministic low-level controller: each step it turns each boat towards its
+target and drives forward, as if the water were still.
+It does not avoid anything.
+A boat given no target stops paddling and drifts.
+
+\paragraph{Naive LLM.}
+Every 25 steps (2.5\,s) one request is sent to the model with the mission and a JSON state (chart, rocks and each boat's
+position, heading, damage and status).
+It returns one target point per boat.
+There is no memory beyond the prompt, no check of the answer, and no planning beyond the next command.
+We did not weaken it: it gets the full chart, and the prompt is one line of instruction plus typed fields (DSPy
+\texttt{Predict}, JSON replies).
+The same model serves everything: Qwen4 35B-A3B at 4-bit (\texttt{q4\_K\_M}) on a local Ollama 0.40.21 server, temperature 0.7.
+Responses are cached on disk, and a trial number selects an independent set of samples.
+
+\paragraph{Hand-coded planners (no LLM).}
+\emph{Potential field}: boats form a single file up the charted middle of the stream; the leader advances by 0.2 and followers
+close up on the boat ahead, while repulsion from banks, rocks and other boats keeps them apart.
+It re-aims every step, which the LLM variants cannot afford.
+\emph{Potential field with current}: the same, aiming upstream of the local current.
+\emph{Route follower}: two lanes either side of the charted middle, aimed upstream of the current, commanding every 25 steps
+(the LLM's rate).
+All three read the chart; the last two also read the current.
+The potential field's one tuning step was to let rocks ahead push boats sideways only, which took arrivals on
+\texttt{stream} seeds 0--49 from 3.20 to 3.84; those seeds overlap the final \texttt{stream} maps, so its development numbers are
+slightly optimistic.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Method}\label{sec:method}
+Everything below changes what the \emph{LLM} is given or how its output is handled.
+The model, the controller, the 25-step command interval and the mission are not changed.
+Figure~\ref{fig:arch} shows the full system.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, align=center, fill=white, minimum height=1.0cm, font=\small, inner sep=4pt},
+  code/.style={box, fill=blue!8},
+  llm/.style={box, fill=orange!18},
+  arr/.style={-{Latex[length=2.2mm]}, thick},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+\node[box, text width=2.7cm] (sim) at (1.5,0) {\textbf{Simulator}\\ stream, rocks,\\ hidden current,\\ collision damage};
+\node[code, text width=3.0cm] (state) at (5.4,0) {\textbf{State}\\ chart, rocks, boat\\ positions, headings,\\ damage (no current)};
+\node[code, text width=5.4cm] (geo) at (11.9,2.2) {Geometry view (code): per boat, room to\\ banks, channel ahead, rocks ahead,\\ teammates nearby};
+\node[llm, text width=5.4cm] (plan) at (11.9,0.6) {LLM: write 3 plans (Qwen4)};
+\node[code, text width=5.4cm] (check) at (11.9,-0.9) {Checker (code): does a path hit a bank\\ or rock, or do two boats collide?\\ keep the least faulted plan};
+\node[llm, text width=5.4cm] (rev) at (11.9,-2.7) {LLM: revise it, shown the faults\\ (up to 2 rounds; keep the best)};
+\node[box, text width=2.6cm] (out) at (11.9,-4.3) {targets: one\\ point per boat};
+\begin{scope}[on background layer]
+\node[draw, dashed, rounded corners=4pt, fit=(geo)(plan)(check)(rev), inner sep=7pt, fill=black!2] (pbox) {};
+\end{scope}
+\node[font=\small\bfseries, anchor=south west] at (pbox.north west) {Planner, every 25 steps};
+\node[code, text width=3.4cm] (ctl) at (5.4,-4.3) {\textbf{Controller (code)}\\ every step: paddle towards\\ each target, no avoidance};
+\draw[arr] (sim) -- node[lab]{read} (state);
+\draw[arr] (state.east) -- (pbox.west |- state.east);
+\draw[arr] (geo) -- (plan);
+\draw[arr] (plan) -- (check);
+\draw[arr] (check) -- (rev);
+\draw[arr] (rev) -- (out);
+\draw[arr] (check.east) -- ++(0.55,0) |- node[lab, pos=0.25]{no faults} (out.east);
+\draw[arr] (out.west) -- node[lab]{targets} (ctl.east);
+\draw[arr] (ctl.west) -| node[lab, pos=0.25]{paddle commands} (sim.south);
+\end{tikzpicture}
+\caption{System architecture. Blue boxes are deterministic code, orange boxes are LLM calls. The baseline is only the plan call
+(one sample, no geometry view, no checker). The controller acts every simulation step; the planner every 25 steps.}\label{fig:arch}
+\end{figure}
+
+\paragraph{Components, each switchable (ablation).}
+\begin{description}\setlength{\itemsep}{1pt}
+\item[\emph{facts}] a short statement of how commands are carried out: new targets every 2.5\,s replace the old ones, an
+  autopilot heads straight for each target without avoiding anything, top speed is 0.5.
+\item[\emph{history}] for the last three commands, each boat's position when sent, its target, where it ended up, its status and
+  the damage it gained.
+\item[\emph{reasoning}] a written reasoning field (under 200 words) before the targets, prompted to think about reach, what could
+  stop a boat, and the order of the line.
+\item[\emph{predict}] the model also says where it expects each boat to be at the next command, and next time sees its
+  expectation beside what happened.
+\item[\emph{known problems}] a list of failures seen on development maps (problems only, no remedies; Appendix~\ref{app:prompts}).
+\item[\emph{geometry}] a per-boat summary computed in code from the chart and positions the baseline already has: room to the
+  south and north banks, the channel edges at 0.25, 0.5, 0.75 and 1.0 ahead, rocks ahead (distance and offset), and nearby
+  teammates (offset and distance). It contains no advice and nothing about the current.
+\item[\emph{checker}] code that examines the proposed targets and reports faults in words: a boat with no target; a straight path
+  that crosses a bank; a straight path through a rock; two boats whose simultaneous straight-line paths would collide. It only
+  reports; the model must produce a better plan, and may revise twice. We keep the model's least faulted attempt, because
+  revisions sometimes made plans worse.
+\item[\emph{best of 3}] three independent plans per command (separate cache slots); the checker counts faults in each, the least
+  faulted proceeds to revision.
+\end{description}
+All improved variants also add ``All vehicles move at the same time'' to the instruction.
+\emph{Review} (a second LLM call that criticises its own plan), \emph{current readings} and a \emph{strategy menu} were tried in
+pilots only (Section~\ref{sec:negative}).
+
+\paragraph{Is the checker cheating?}
+It is hand-written code, so an honest reading is that this is a verifier of the LLM's output, one of the ideas the assignment
+lists, not a pure prompt change.
+It uses only the chart and boat positions the planner already has, never the current, and predicts collisions by straight-line
+geometry rather than by running the simulator, so it would be available on a real fleet that holds a chart.
+It suggests no fix; we measure what it adds in the ablation.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Experimental setup}
+\paragraph{Protocol.}
+The final evaluation uses seeds 0--24 of each recipe (25 maps each), not used to design or tune any LLM-side idea (earlier baseline runs and smoke tests did touch a few of these seeds; see Section~\ref{sec:limits}), and
+two trials per LLM planner (independent sets of sampled responses), so 50 runs per planner per recipe; hand-coded planners
+are deterministic and run once per map.
+All planners see the same maps.
+The code was frozen and committed before the final runs; development pilots used \texttt{stream} seeds 100--119.
+
+\paragraph{Measures.}
+\emph{Boats in} (of 4) is the main outcome.
+\emph{Formation error} is, while at least two boats are sailing, the mean over neighbouring pairs (ordered by progress) of the
+distance between the actual and wanted position, combining spacing along the stream (wanted 0.2) and sideways offset.
+\emph{Minimum boat gap} is the smallest gap between two boats' edges, \emph{near misses} counts pairs or boat--obstacle pairs
+that came within 0.03 and left without touching, and \emph{hits} counts contact events.
+\emph{LLM requests} counts every request, including any retry.
+Formation error is only defined while two or more boats sail, so planners whose boats break early are scored on shorter
+stretches (a survivorship effect that flatters them).
+
+\paragraph{Statistics.}
+The unit is the map: trials on one map are averaged, then we report the mean over maps with a 95\,\% interval
+($1.96$ standard errors).
+Differences between variants use the same maps (paired), so they are tighter than the intervals of the separate means.
+We ran eleven variants and did not correct for multiple comparisons.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Results}\label{sec:results}
+\subsection{Headline}
+Figure~\ref{fig:main} and Tables~\ref{tab:dev} and~\ref{tab:test} give the results.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_main.png}
+\caption{Boats in the harbour (of 4): mean over 25 maps with 95\,\% interval. Blue is the naive baseline, orange the best LLM
+variant, grey the hand-coded planners.}\label{fig:main}
+\end{figure}
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \textbf{Baseline:} $0.32\pm0.23$ boats in on development maps and $0.00$ on held-out maps (not one boat in 50 runs).
+\item \textbf{Best LLM variant} (geometry + checker + best of 3): $1.64\pm0.53$ and $0.66\pm0.36$; against the baseline
+  $+1.32\pm0.47$ and $+0.66\pm0.36$ per map, better on 18 of 25 maps and worse on 1 (development), better on 12 and never worse
+  (held out). It brings all four boats in on 18\,\% of development runs and on none of the held-out runs.
+\item \textbf{Hand-coded planners:} the potential field gets $3.88\pm0.13$ and $2.84\pm0.67$, the route follower $3.52$ and $2.40$.
+\end{itemize}
+
+\begin{table}[t]
+\centering\footnotesize
+\resizebox{\textwidth}{!}{\input{tables/main_stream}}
+\caption{Development maps (\texttt{stream}), 25 maps, 2 trials for LLM planners. Boats in: mean $\pm$ 95\,\% interval over maps.
+Broken: boats broken per run. Hits are contact events per run. Arrival step is the mean step at which boats that arrived
+did so.}\label{tab:dev}
+\end{table}
+\begin{table}[t]
+\centering\footnotesize
+\resizebox{\textwidth}{!}{\input{tables/main_stream_test}}
+\caption{Held-out maps (\texttt{stream\_test}), same protocol. The naive baseline gets no boat in at all, so it has no arrival
+step.}\label{tab:test}
+\end{table}
+
+\subsection{Ablation}
+Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the baseline on the same maps.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_paired.png}
+\caption{Change in boats in against the naive LLM, paired by map, with 95\,\% intervals. Orange intervals exclude zero.}\label{fig:paired}
+\end{figure}
+\begin{table}[t]
+\centering\footnotesize
+\input{tables/paired}
+\caption{Paired difference in boats in against the naive baseline; ``better'' and ``worse'' count maps.}\label{tab:paired}
+\end{table}
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \textbf{Words in the prompt do not help.} Facts, history, reasoning, predict and known problems are all within noise of the
+  baseline on both recipes (most paired intervals include zero).
+\item \textbf{The checker helps, geometry helps on its own less reliably, and they combine.} Checker alone is
+  $+0.40\pm0.26$ (development) and $+0.20\pm0.15$ (held out); geometry + checker $+0.72\pm0.29$ and $+0.42\pm0.31$;
+  best of 3 adds on top of that, most clearly with geometry ($+1.32$ against $+0.72$).
+\item \textbf{Best of 3 without geometry} is no better than geometry + checker on development maps and small on held-out maps;
+  the two aids seem to address different weaknesses (what the model sees, and which of its plans it commits to).
+\item \textbf{Known problems} help a little when added to the checker on development maps ($+0.60$ against $+0.40$) and not on
+  held-out maps, and the list was written from development failures, so we do not count this.
+\end{itemize}
+
+\subsection{Cost}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_cost.png}
+\caption{Boats in against LLM requests per run. The best variant uses about nine to eleven times the baseline's requests.}\label{fig:cost}
+\end{figure}
+The baseline makes 4.1 requests per run (3.4 on held-out maps).
+The checker variants make 18--22, best of 3 makes 32--38, and the geometry view adds almost nothing (4.8).
+Geometry is therefore the cheapest improvement per request, and the full combination the most expensive; in the development pilots the best
+variant took roughly six times the baseline's LLM time per run.
+
+\subsection{Versus a hand-coded controller at the same command rate}
+The potential field acts every step, the LLM variants every 25.
+Figure~\ref{fig:rate} runs the potential field with the same command interval.
+At 25 steps it gets $1.20\pm0.49$ (development) and $0.56\pm0.42$ (held out) boats in, with the current-aware version at
+$1.52$ and $1.08$.
+The best LLM variant's $1.64\pm0.53$ and $0.66\pm0.36$ are in the same range.
+So most of the hand-coded planners' advantage over the LLM comes from reacting every step, and when both are forced to act
+at 2.5-second intervals, an LLM with a geometry view and a checker is roughly as good as a simple potential field, at far greater cost.
+The route follower is an exception: it commands at the LLM's rate and still gets $3.52$ and $2.40$, because it also reads the
+current and uses a fixed route written for this world.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_rate.png}
+\caption{Potential field with the interval between its commands varied (25 maps per point, 95\,\% intervals).
+The LLM variants command every 25 steps.}\label{fig:rate}
+\end{figure}
+
+\subsection{Formation}
+Formation error is 0.157--0.199 for every LLM variant on development maps and 0.167--0.192 on held-out maps, against
+0.169 and 0.167 for the baseline: no variant forms a better line.
+The potential field's 0.073 (0.093 held out) shows what is attainable.
+The improvements raise the number of boats that arrive, not the quality of the formation.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Failure analysis}\label{sec:failures}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{fig_trajectories.png}
+\caption{One development map (seed \trajectorySeed), trial 0. Coloured lines are the four boats' paths, dots are starts, crosses
+are breaks. Top: naive LLM. Middle: best LLM variant. Bottom: potential field.}\label{fig:traj}
+\end{figure}
+
+\paragraph{Boats break early.}
+Figure~\ref{fig:survival} shows the share of boats broken over time.
+\brokenNaiveDevOne\,\% of the baseline's boats are already broken by the end of the first command interval (step 25) on development
+maps and \brokenNaiveDevTwo\,\% by step 50 (held out: \brokenNaiveTestOne\,\% and \brokenNaiveTestTwo\,\%).
+The best variant loses \brokenBestDevOne\,\% and \brokenBestDevTwo\,\% (held out \brokenBestTestOne\,\% and \brokenBestTestTwo\,\%), and the potential field
+essentially none.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_survival.png}
+\caption{Share of boats broken as the run proceeds; the dotted line marks the first command interval.}\label{fig:survival}
+\end{figure}
+
+\paragraph{The first plan is bad.}
+With the boats in a tight $2\times2$ block, every baseline first plan contains at least one fault the checker can find
+(\firstFaultNaiveDev\,\% on development maps, \firstFaultNaiveTest\,\% held out); for the best variant it is
+\firstFaultBestDev\,\% and \firstFaultBestTest\,\%, after revision.
+Across all commands, the baseline's plans contain \faultsCollideNaiveDev{} would-collide, \faultsBankNaiveDev{} bank and
+\faultsRockNaiveDev{} rock faults on development maps; the best variant's contain \faultsCollideBestDev{}, \faultsBankBestDev{} and \faultsRockBestDev{}.
+
+\paragraph{Long hops cut corners.}
+The baseline asks each boat to cover on average \reachNaiveDev{} per command on development maps (\reachNaiveTest{} held out),
+most of what a boat can do in 2.5\,s against the current.
+The best variant asks for \reachBestDev{} and \reachBestTest{}.
+Its bank faults drop from \faultsBankNaiveDev{} to \faultsBankBestDev{} (development) and \faultsBankNaiveTest{} to \faultsBankBestTest{} (held out), which is
+where most of its gain comes from, but rock faults rise (\faultsRockNaiveDev{} to \faultsRockBestDev{}), so shorter hops trade one hazard for another.
+
+\paragraph{Boats hit each other more than anything else.}
+Attributing each increase in damage to the nearest of a bank, a rock or another boat gives Figure~\ref{fig:causes}.
+Boat-on-boat contact accounts for 54--60\,\% of the damage of the baseline and the checker variant, and
+44--52\,\% of the best variant's.
+The potential field's few losses are almost all on rocks.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_causes.png}
+\caption{Share of damage by what the boat hit (attributed to the nearest bank, rock or boat when damage was taken).}\label{fig:causes}
+\end{figure}
+
+\paragraph{The checker finds the real hazards.}
+Using the baseline's own plans: a boat named in a checker fault took damage in the next 25 steps in \flaggedDamaged\,\% of
+cases (\flaggedIntervals{} boat-intervals), against \unflaggedDamaged\,\% for boats not named (\unflaggedIntervals{}), and
+boat-intervals named in a fault contain \damageCovered\,\% of all damage.
+The unflagged group is small because almost every baseline plan has a fault.
+Model failures are not due to the checker being wrong, then, but to the model not producing plans without faults:
+at the first command, the three sampled plans typically had 1--4 faults, and \anyFaultBestDev\,\% (development) and \anyFaultBestTest\,\% (held out) of all the best variant's carried-out
+plans still had at least one (baseline: \anyFaultNaiveDev\,\% and \anyFaultNaiveTest\,\%).
+A fault-free plan exists: ``everyone steps 0.1 forward from where it is'' had no faults in \forwardFree{} of the \forwardTotal{} start states of the final maps.
+
+\subsection{Annotated transcript}
+Map seed 11, development recipe, trial 0.
+The state at step 0 is the same for both planners: four boats at $(-0.85,-0.06)$, $(-0.85,-0.24)$, $(-0.70,-0.11)$ and
+$(-0.70,-0.29)$.
+
+\textbf{Naive LLM, first command (step 0).}
+\begin{lstlisting}
+targets: vehicle_0 -> (0.75, -0.11)   vehicle_1 -> (0.55, -0.15)
+         vehicle_2 -> (0.35,  0.00)   vehicle_3 -> (0.20,  0.00)
+\end{lstlisting}
+\emph{Annotation:} the model sends the leader across the whole map and spreads the others along the way, which looks like a
+staggered line but forces the boats to cross each other's paths at full speed. Boats \texttt{vehicle\_0} and \texttt{vehicle\_2}
+break at steps 30 and 34, \texttt{vehicle\_1} at step 63, \texttt{vehicle\_3} at step 83. No boat reaches the harbour.
+
+\textbf{Best variant, first command (step 0).}
+\begin{lstlisting}
+3 sampled plans, faults found by the checker: [4, 3, 1]
+plan 3 (1 fault) : vehicle_0 and vehicle_2 would collide near (-0.63, -0.10)
+revision 1       : 2 faults  (vehicle_0/vehicle_1 and vehicle_0/vehicle_2 would collide)
+revision 2       : 2 faults
+kept             : plan 3 -> vehicle_0 (-0.35,-0.15)  vehicle_1 (-0.55,-0.25)
+                             vehicle_2 (-0.55,-0.05)  vehicle_3 (-0.55,-0.40)
+\end{lstlisting}
+\emph{Annotation:} the model picks short hops that keep the boats apart; two revisions did not beat the third sample, so the
+plan with one fault was kept.
+By step 25 one boat has 0.19 damage, but all four are sailing and more than 0.1 apart.
+At step 50 the checker catches ``\texttt{vehicle\_0}'s path hits the south bank near $(0.23,-0.10)$'', and the revision
+moves its target from $(0.76,0.13)$ to $(0.35,0.20)$, away from the bank.
+All four boats reach the harbour (steps 114, 131, 204, 253).
+
+\textbf{What the transcript shows:} the same model, given the same state, plans very differently when shown which paths
+collide and allowed to choose between samples; but its revisions are not reliable (two revisions here made things worse), which is
+why we keep the best attempt.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{What did not work}\label{sec:negative}
+These results come from pilots on development maps 100--119 (one trial, some only 100--109) and from the final evaluation.
+Table~\ref{tab:pilot} lists the pilots; all pilot differences are within noise.
+
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{Facts, history, reasoning, predict, known problems} (final evaluation): no measurable gain, and for facts, history and
+  reasoning the point estimates on development maps are slightly below the baseline.
+  Telling the model that autopilots do not avoid obstacles, or that collisions between boats were the main cause of damage, did
+  not stop it sending boats into each other.
+\item \textbf{Review} (a second LLM call that criticises the first): 4 boats in of 40 against 2 for the baseline on 10 maps, and
+  twice the cost; its second call also failed to parse twice.
+\item \textbf{Current readings} (the water's velocity at each boat's position, no advice): $+0.05\pm0.41$ boats in alone and +3
+  boats of 80 on the best variant; the model does not turn a reading into a good aim point.
+\item \textbf{Strategy menu} (single file, staggered release, hold): the model picked ``single file'' at every first command
+  and rarely held a boat back (at most 28 of the best variant's 126 commands did); boats in fell for geometry (7 of 80 against 16) and the best variant (22 against 26).
+  Naming a strategy is not the same as carrying it out.
+\item \textbf{Replanning every 10 steps instead of 25} (Table~\ref{tab:rate10}): no reliable gain for the baseline; the checker
+  variant improved from 0.65 to 0.85 boats in at twice the cost, within noise.
+\item \textbf{Cost of revision:} revisions sometimes made plans worse (for example 4, then 6, then 7 faults), so the code keeps
+  the least faulted attempt.
+\end{itemize}
+
+\begin{table}[t]
+\centering\footnotesize
+\input{tables/pilot}
+\caption{Development pilots (one trial; maps 100--119, some variants only 100--109). Boats in is the mean per run; the
+baseline column is the baseline on the same maps. The prompt wording of these variants changed between pilots, so compare within
+the table only.}\label{tab:pilot}
+\end{table}
+\begin{table}[t]
+\centering\footnotesize
+\input{tables/pilot_rate}
+\caption{Replanning every 10 steps instead of every 25, same maps.}\label{tab:rate10}
+\end{table}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Limitations and threats to validity}\label{sec:limits}
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{One model.} All results are for one 4-bit local model; a stronger one might not need the aids. The assignment asks us
+  to hold the model fixed.
+\item \textbf{Development influence.} The known-problems list, the checker's rules and the geometry view were designed after
+  reading failures on development maps (seeds 100--119, and earlier runs of the baseline on seeds 0--49). The held-out recipe was
+  never used to design anything, but the checker and the geometry view are general tools, not tuned to its numbers.
+\item \textbf{Hand-written verifier.} The checker is code; it is not learned and it uses the chart. We report it as a component, not as
+  the LLM's own reasoning.
+\item \textbf{Hand-coded comparisons.} They were tuned on development maps (the potential field on seeds 0--49), they act every step, and
+  two of them read the current, so they are references, not equal-footing competitors; Figure~\ref{fig:rate} gives a like-for-like view.
+\item \textbf{Formation error} is only defined while two boats sail and so favours planners that lose boats early.
+\item \textbf{Statistics.} Intervals assume roughly normal map-level means; 25 maps and 11 variants mean some ``significant'' results
+  could be chance. Per-run LLM time was measured with two requests in flight and so is not a clean latency.
+\item \textbf{Interpreting damage attribution.} Attributing damage to the nearest object is a heuristic; contacts with a boat at
+  the same moment as a bank are assigned to whichever is closer.
+\end{itemize}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Conclusion}
+A small local LLM is a poor convoy planner out of the box: with the stream's current unknown and four boats starting
+close together, it loses most of its boats within two commands and never gets a boat home on held-out maps.
+Telling it more, in words, did not change that.
+What helped was taking geometric work away from it (a derived view of the chart) and checking its plans with code, then letting
+it revise and choosing among samples.
+That raised boats in five-fold on development maps and brought some boats home on held-out maps, at nine to eleven times the requests,
+without improving formation.
+A potential field that acts every step is still far ahead, and one forced to act as rarely as the LLM is not much better than the
+best LLM variant.
+For problems of this kind, the efficient design seems to be a deterministic low-level layer that reacts every step, with the LLM
+used for what changes slowly; we did not build it here because we held the controller fixed, and we leave it as the obvious next step.
+
+\paragraph{Use of AI assistants.}
+The code and this report were developed with Claude Code (Anthropic); we ran all experiments and every number in the report is
+produced by \texttt{report\_data.py} from the run logs.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{thebibliography}{9}\small
+\bibitem{pz} Terry et al., PettingZoo: Gym for Multi-Agent Reinforcement Learning, NeurIPS 2021. arXiv:2009.14471.
+\bibitem{mpe} Lowe et al., Multi-Agent Actor-Critic for Mixed Cooperative-Competitive Environments, NeurIPS 2017. arXiv:1706.02275.
+\bibitem{dspy} Khattab et al., DSPy: Compiling Declarative Language Model Calls into Self-Improving Pipelines, 2023. arXiv:2310.03714.
+\bibitem{cap} Liang et al., Code as Policies: Language Model Programs for Embodied Control, ICRA 2023. arXiv:2209.07753.
+\bibitem{smart} Kannan, Venkatesh and Min, SMART-LLM: Smart Multi-Agent Robot Task Planning using Large Language Models, 2023. arXiv:2309.10062.
+\bibitem{roco} Mandi, Jain and Song, RoCo: Dialectic Multi-Robot Collaboration with Large Language Models, 2023. arXiv:2307.04738.
+\bibitem{balch} Balch and Arkin, Behavior-Based Formation Control for Multirobot Teams, IEEE Trans.\ Robotics and Automation 14(6), 1998.
+\end{thebibliography}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\appendix
+\section{Prompts}\label{app:prompts}
+All variants use DSPy typed signatures with JSON replies; the field names and descriptions are part of the prompt.
+
+\paragraph{Baseline.} Instruction: ``Give each vehicle the point it should head for next in order to accomplish the mission.''
+Inputs: \texttt{mission} (the text in Section~\ref{sec:env}); \texttt{fleet\_state} (positions are $(x,y)$, the world spans
+roughly $-1$ to $1$ on each axis): vehicle radius, harbour start, each boat's position, status, heading and damage, the chart
+(bank $y$ values every 0.15 along $x$) and the rocks. Output: \texttt{targets}, vehicle name $\to$ $(x,y)$ or null.
+
+\paragraph{Added by the improved variants.} The instruction gains ``All vehicles move at the same time.''
+
+\textbf{facts} (\texttt{how\_commands\_work}):
+\begin{lstlisting}
+New targets are asked for every 2.5 seconds and replace the old ones. Until then an autopilot on each boat heads straight for its target. It does not avoid banks, rocks or other boats and does not allow for anything that pushes the boat off its line. Top speed through the water is 0.5 units per second.
+\end{lstlisting}
+\textbf{known problems} (\texttt{known\_problems}):
+\begin{lstlisting}
+Seen in earlier missions of this kind, most of which failed:
+- Many boats were damaged or broken before the second command: they start close together, and their paths to the first targets crossed or met.
+- Collisions between boats did more damage than banks and rocks together.
+- Boats sent to the same or nearly the same point ran into each other.
+- Straight lines to distant targets often crossed a bank where the stream bends, or a rock.
+- A boat sent behind or across a teammate ran into it.
+- Boats often did not get to where they were sent by the next command.
+\end{lstlisting}
+\textbf{reasoning} (added to the instruction): ``Plan the vehicles as one team. Before giving targets, work out how far each can get before the next command, what could stop it ending up where it is sent, who leads and who follows, and where each teammate's path will take it. Keep this under 200 words.''
+
+\textbf{history}: ``The history shows what earlier commands actually did; use it to judge how the boats will really respond to the next one.''
+\textbf{predict}: ``Also say where you expect each vehicle to actually be when targets are next asked for. Compare your last expectations with where the vehicles really ended up, and adjust both your expectations and your targets.''
+
+\textbf{checker revision} (instruction): ``A check of your proposed targets against the chart and the boats' positions found the problems listed. Give targets that avoid them and still accomplish the mission. All vehicles move at the same time. A target is only where a vehicle heads until the next command, not its final destination.'' Inputs: the same fields plus \texttt{proposed\_targets} and \texttt{problems\_found} (the checker's sentences).
+
+\textbf{geometry} (\texttt{local\_view}) for each sailing boat: \texttt{room\_to\_south\_bank}, \texttt{room\_to\_north\_bank}, \texttt{channel\_ahead} ($[x,\text{south}_y,\text{north}_y]$ at 0.25, 0.5, 0.75, 1.0 ahead), \texttt{rocks\_ahead} (position, distance ahead, offset, radius) and \texttt{teammates\_nearby} (within 0.4: distance, offset, status).
+
+\section{Reproducing the results}
+\begin{lstlisting}
+uv venv && uv pip install -r requirements.txt     # needs Ollama >= 0.40.21 and: ollama pull qwen4:35b-a3b-q4_K_M
+python run.py stream --seed 0 --planner geometry_bestof        # one mission, with the viewer (add --headless to skip it)
+python evaluate.py --variants stream stream_test --planners llm geometry_bestof \
+       --seeds 25 --trials 2 --workers 2 --out runs/final    # resumable; LLM replies are cached in cache/
+python rate_sweep.py                                          # potential field at different command intervals
+python report_data.py                                         # every figure and table in this report
+\end{lstlisting}
+Planner names for \texttt{--planners}: \texttt{llm}, \texttt{facts}, \texttt{history}, \texttt{reasoning}, \texttt{predict},
+\texttt{problems}, \texttt{checker}, \texttt{problems\_checker}, \texttt{geometry}, \texttt{bestof}, \texttt{geometry\_checker},
+\texttt{geometry\_bestof}, and the hand-coded \texttt{potential}, \texttt{potential\_current}, \texttt{centreline}.
+
+\paragraph{Reply format.}
+DSPy's default reply format caused many unparsable replies from this model, which triggered silent retries; all reported results
+use JSON replies, and \emph{LLM requests} counts every request. An earlier baseline run in the default format was discarded.
+
+\end{document}

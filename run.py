@@ -40,11 +40,13 @@ SECONDS_PER_COMMAND = REPLAN_EVERY * 0.1        # MPE2 steps are 0.1 s
 VARIANT_PARTS = {"facts": "f", "history": "h", "reasoning": "r", "review": "v", "predict": "p", "predict_facts": "fp",
                  "problems": "fk", "problems_reasoning": "fkr", "checker": "c", "problems_checker": "fkc",
                  "bestof": "cb", "geometry": "g", "geometry_checker": "gc", "geometry_bestof": "gcb",
+                 "current": "u", "geometry_current": "gu", "geometry_bestof_current": "gcbu",
+                 "strategy": "s", "geometry_strategy": "gs", "geometry_bestof_strategy": "gcbs",
                  "context_reasoning": "fhr", "full": "fhrv"}
 for name, parts in VARIANT_PARTS.items():
     PLANNERS[name] = Planner(facts="f" in parts, history="h" in parts, reasoning="r" in parts, review="v" in parts,
                              predict="p" in parts, problems="k" in parts, checker="c" in parts,
-                             samples=3 if "b" in parts else 1, geometry="g" in parts,
+                             samples=3 if "b" in parts else 1, geometry="g" in parts, current="u" in parts, strategy="s" in parts,
                              seconds_per_command=SECONDS_PER_COMMAND, top_speed=MAX_SPEED)
 LLM_PLANNERS = ["llm", *VARIANT_PARTS]
 
