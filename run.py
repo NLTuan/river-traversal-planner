@@ -43,13 +43,15 @@ VARIANT_PARTS = {"facts": "f", "history": "h", "reasoning": "r", "review": "v", 
                  "current": "u", "geometry_current": "gu", "geometry_bestof_current": "gcbu",
                  "geometry_bestof_formation": "gcbo", "geometry_sequential": "gcq", "geometry_bestof5": "gcb5",
                  "geometry_sequential_formation": "gcqo",
+                 "geometry_repair": "gcR", "geometry_separate": "gcRm", "geometry_bestof_separate": "gcbRm",
+                 "geometry_bestof_facts": "fgcb", "cautious": "fgcbw", "cautious_nofacts": "gcbw",
                  "strategy": "s", "geometry_strategy": "gs", "geometry_bestof_strategy": "gcbs",
                  "context_reasoning": "fhr", "full": "fhrv"}
 for name, parts in VARIANT_PARTS.items():
     PLANNERS[name] = Planner(facts="f" in parts, history="h" in parts, reasoning="r" in parts, review="v" in parts,
                              predict="p" in parts, problems="k" in parts, checker="c" in parts,
                              samples=5 if "5" in parts else 3 if "b" in parts else 1, geometry="g" in parts, current="u" in parts, strategy="s" in parts,
-                             formation="o" in parts, sequential="q" in parts,
+                             formation="o" in parts, sequential="q" in parts, probe="w" in parts, repair="R" in parts, margin="m" in parts,
                              seconds_per_command=SECONDS_PER_COMMAND, top_speed=MAX_SPEED)
 LLM_PLANNERS = ["llm", *VARIANT_PARTS]
 
@@ -100,6 +102,8 @@ def run(variant, planner, seed=0, headless=False, replan_every=None):
         log["damage"].append([round(float(v.damage), 3) for v in world.agents])
 
     every = getattr(planner, "every", replan_every or REPLAN_EVERY)
+    gap = (lambda s: planner.gap(s, every)) if hasattr(planner, "gap") else (lambda s: every)
+    next_call = 0
     if hasattr(planner, "set_interval"):
         planner.set_interval(every * 0.1)       # MPE2 steps are 0.1 s
     if hasattr(planner, "reset"):
@@ -107,7 +111,10 @@ def run(variant, planner, seed=0, headless=False, replan_every=None):
 
     while env.agents:
         record()
-        if step % every == 0:
+        if step == next_call:
+            if hasattr(planner, "set_interval"):
+                planner.set_interval(gap(step) * 0.1)       # the time until targets are next asked for
+            next_call = step + gap(step)
             state, start = fleet_state(world), time.time()
             call = {"step": step, "state": state}
             asked = len(dspy.settings.lm.history) if dspy.settings.lm else 0

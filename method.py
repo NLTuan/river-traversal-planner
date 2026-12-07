@@ -27,6 +27,9 @@ from fleet_world import FORMATION_SPACING
 HISTORY = 3             # how many past commands the planner is shown
 REVISIONS = 2           # how many times the model may revise targets the checker faults
 SAMPLES = 3             # plans written per command by the best-of-N variant
+REPAIRS = 6             # per-boat repairs allowed per command (each a call about one boat, the others' targets fixed)
+MARGIN = 0.05           # with the margin switch, paths must also stay this far from touching
+PROBE_EVERY, PROBE_UNTIL = 5, 25      # probe phase: a command every 5 steps until step 25, then the normal interval
 LOOK_AHEAD = (0.25, 0.5, 0.75, 1.0)
 NEARBY = 0.4            # teammates this close are listed in a boat's local view
 
@@ -99,6 +102,10 @@ def local_view(fleet_state):
     return view
 
 
+REPAIR_ONE = ("A check of the current targets found the problems listed for the vehicle named in `vehicle`.  Give that "
+              "vehicle a new target that avoids them and still accomplishes the mission.  The other vehicles' targets, in "
+              "`planned_so_far`, stay as they are.  All vehicles move at the same time.  A target is only where a vehicle "
+              "heads until the next command, not its final destination.")
 TASK_ONE = ("Give the vehicle named in `vehicle` the point it should head for next in order to accomplish the "
             "mission.  The vehicles are planned one at a time, from the one furthest up the stream; those already "
             "planned this command are listed with their targets, and the rest will be planned after this one.  All "
@@ -151,10 +158,12 @@ class Planner:
 
     def __init__(self, facts=False, history=False, reasoning=False, review=False, predict=False,
                  problems=False, checker=False, samples=1, geometry=False, current=False, strategy=False,
-                 formation=False, sequential=False, seconds_per_command=2.5, top_speed=0.5):
+                 formation=False, sequential=False, probe=False, repair=False, margin=False, seconds_per_command=2.5,
+                 top_speed=0.5):
         self.use_facts, self.use_history, self.review, self.predict = facts, history, review, predict
         self.problems, self.checker, self.samples, self.geometry = problems, checker, samples, geometry
         self.current, self.strategy, self.formation, self.sequential = current, strategy, formation, sequential
+        self.probe, self.repair, self.margin = probe, repair, margin
         self.revise = dspy.Predict(signature(
             REVISE, facts, history, problems=problems, geometry=geometry, current=current, strategy=strategy, no_strategy_output=True, extra_inputs=[
                 ("proposed_targets", dict, "the targets that were checked"),
@@ -172,6 +181,12 @@ class Planner:
             self.plan_one = dspy.Predict(signature(task.replace(TASK, TASK_ONE), facts, history, predict=predict,
                                                    problems=problems, geometry=geometry, current=current,
                                                    strategy=strategy, no_strategy_output=True, single=True))
+        if repair:
+            self.repair_one = dspy.Predict(signature(
+                REPAIR_ONE, facts, history, problems=problems, geometry=geometry, current=current, strategy=strategy,
+                no_strategy_output=True, single=True, extra_inputs=[
+                    ("current_target", list, "where this vehicle is currently set to head"),
+                    ("problems_found", list, "faults the check found involving this vehicle")]))
         self.check = dspy.Predict(signature(
             REVIEW, facts, history, extra_inputs=[("proposed_targets", dict, "the targets under review")],
             extra_outputs=[("problems", str, "what is wrong with the proposal, briefly")], problems=problems,
@@ -203,8 +218,51 @@ class Planner:
             self.history = (self.history + [entry])[-HISTORY:]
         self.before = boats
 
+    def gap(self, step, normal):
+        """ Steps until the next command: short at the start in the probe phase, otherwise the normal interval. """
+        return PROBE_EVERY if self.probe and step < PROBE_UNTIL else normal
+
     def faults(self, state, targets):
-        return check(state, targets, spacing=FORMATION_SPACING if self.formation else None)
+        return check(state, targets, spacing=FORMATION_SPACING if self.formation else None,
+                     margin=MARGIN if self.margin else 0.0)
+
+    def repair_plan(self, inputs, targets, notes):
+        """ Fix the plan one boat at a time: the boat with most faults is asked for a new target, the rest held fixed. """
+        state = inputs["fleet_state"]
+        boats = state["vehicles"]
+        faults = self.faults(state, targets)
+        notes["checks"] = [faults]
+        best, fewest, tries = dict(targets), len(faults), {}
+        for _ in range(REPAIRS):
+            if not faults:
+                break
+            if self.margin:         # collisions between boats first
+                pool = [f for f in faults if "collide" in f or "touching" in f] or faults
+            else:
+                pool = faults
+            count = {n: sum(n in f for f in pool) for n in boats if boats[n]["status"] == "sailing" and tries.get(n, 0) < 2}
+            count = {n: c for n, c in count.items() if c}
+            if not count:
+                break
+            who = max(count, key=lambda n: (count[n], -boats[n]["position"][0]))
+            tries[who] = tries.get(who, 0) + 1
+            try:
+                point = self.repair_one(**inputs, vehicle=who, current_target=list(targets[who]) if targets.get(who) else [],
+                                        planned_so_far={n: p for n, p in targets.items() if n != who and p is not None},
+                                        problems_found=[f for f in faults if who in f]).target
+            except Exception as error:
+                notes["revise_error"] = "%s: %s" % (type(error).__name__, str(error)[:200])
+                break
+            trial = {n: p for n, p in targets.items() if n != who}
+            if point is not None:
+                trial[who] = tuple(point)
+            after = self.faults(state, trial)
+            notes["checks"].append(after)
+            if len(after) <= len(faults):
+                targets, faults = trial, after
+            if len(after) <= fewest:
+                best, fewest = trial, len(after)
+        return best
 
     def propose(self, inputs, config=None):
         """ One plan for all the boats; or, if sequential, one boat at a time with the earlier boats' targets shown. """
@@ -272,7 +330,12 @@ class Planner:
             targets = candidates[pick]
             notes["proposed"], notes["checks"] = candidates[0], [faults[pick]]
             best, fewest = targets, len(faults[pick])
-            while notes["checks"][-1] and len(notes["checks"]) <= REVISIONS:
+            if self.repair:
+                notes["checks"] = [faults[pick]]
+                best = self.repair_plan(inputs, targets, notes)
+                notes["checks"] = notes["checks"] or [faults[pick]]
+                fewest = -1
+            while not self.repair and notes["checks"][-1] and len(notes["checks"]) <= REVISIONS:
                 try:
                     targets = dict(self.revise(**inputs, proposed_targets=targets,
                                                problems_found=notes["checks"][-1]).targets)

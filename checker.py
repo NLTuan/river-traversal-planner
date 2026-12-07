@@ -10,9 +10,10 @@ REACH = 1.0             # how far along its path a boat could get before the nex
 TOLERANCE = 0.5         # a pair of targets is faulted if its formation error exceeds this share of the wanted spacing
 
 
-def check(fleet_state, targets, spacing=None):
+def check(fleet_state, targets, spacing=None, margin=0.0):
     """ A list of sentences, one per fault found; empty if none.  With spacing, also faults targets that are not
-    in single file that far apart (the mission's own wording; nothing is said about where to move them). """
+    in single file that far apart (the mission's own wording; nothing is said about where to move them).  With margin,
+    boats whose paths come within that much of touching are faulted too. """
     radius = fleet_state["vehicle_radius"]
     harbour = fleet_state["harbour_starts_at_x"]
     xs = [p["x"] for p in fleet_state["banks"]]
@@ -57,11 +58,15 @@ def check(fleet_state, targets, spacing=None):
             both = (paths[a][:, 0] < harbour) & (paths[b][:, 0] < harbour)
             gap = np.linalg.norm(paths[a] - paths[b], axis=1)
             # boats already close together only count if the plan brings them closer still
-            close = both & (gap < 2 * radius) & (gap < gap[0] - 0.01)
+            close = both & (gap < 2 * radius + margin) & (gap < gap[0] - 0.01)
             if close.any():
                 where = paths[a][int(np.argmax(close))]
                 wreck = " (a wreck)" if b not in sailing else " (a wreck)" if a not in sailing else ""
-                found.append("%s and %s would collide near (%.2f, %.2f)%s." % (a, b, *where, wreck))
+                if (close & (gap < 2 * radius)).any():
+                    found.append("%s and %s would collide near (%.2f, %.2f)%s." % (a, b, *where, wreck))
+                else:
+                    found.append("%s and %s would pass within %.2f of touching near (%.2f, %.2f)%s."
+                                 % (a, b, float(gap[close].min() - 2 * radius), *where, wreck))
     if spacing:
         found += formation_faults(fleet_state, targets, sailing, spacing)
     return found
