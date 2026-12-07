@@ -41,12 +41,15 @@ VARIANT_PARTS = {"facts": "f", "history": "h", "reasoning": "r", "review": "v", 
                  "problems": "fk", "problems_reasoning": "fkr", "checker": "c", "problems_checker": "fkc",
                  "bestof": "cb", "geometry": "g", "geometry_checker": "gc", "geometry_bestof": "gcb",
                  "current": "u", "geometry_current": "gu", "geometry_bestof_current": "gcbu",
+                 "geometry_bestof_formation": "gcbo", "geometry_sequential": "gcq", "geometry_bestof5": "gcb5",
+                 "geometry_sequential_formation": "gcqo",
                  "strategy": "s", "geometry_strategy": "gs", "geometry_bestof_strategy": "gcbs",
                  "context_reasoning": "fhr", "full": "fhrv"}
 for name, parts in VARIANT_PARTS.items():
     PLANNERS[name] = Planner(facts="f" in parts, history="h" in parts, reasoning="r" in parts, review="v" in parts,
                              predict="p" in parts, problems="k" in parts, checker="c" in parts,
-                             samples=3 if "b" in parts else 1, geometry="g" in parts, current="u" in parts, strategy="s" in parts,
+                             samples=5 if "5" in parts else 3 if "b" in parts else 1, geometry="g" in parts, current="u" in parts, strategy="s" in parts,
+                             formation="o" in parts, sequential="q" in parts,
                              seconds_per_command=SECONDS_PER_COMMAND, top_speed=MAX_SPEED)
 LLM_PLANNERS = ["llm", *VARIANT_PARTS]
 

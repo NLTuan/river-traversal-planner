@@ -7,10 +7,12 @@ so a plan that passes can still fail.
 import numpy as np
 
 REACH = 1.0             # how far along its path a boat could get before the next command
+TOLERANCE = 0.5         # a pair of targets is faulted if its formation error exceeds this share of the wanted spacing
 
 
-def check(fleet_state, targets):
-    """ A list of sentences, one per fault found; empty if none. """
+def check(fleet_state, targets, spacing=None):
+    """ A list of sentences, one per fault found; empty if none.  With spacing, also faults targets that are not
+    in single file that far apart (the mission's own wording; nothing is said about where to move them). """
     radius = fleet_state["vehicle_radius"]
     harbour = fleet_state["harbour_starts_at_x"]
     xs = [p["x"] for p in fleet_state["banks"]]
@@ -60,6 +62,32 @@ def check(fleet_state, targets):
                 where = paths[a][int(np.argmax(close))]
                 wreck = " (a wreck)" if b not in sailing else " (a wreck)" if a not in sailing else ""
                 found.append("%s and %s would collide near (%.2f, %.2f)%s." % (a, b, *where, wreck))
+    if spacing:
+        found += formation_faults(fleet_state, targets, sailing, spacing)
+    return found
+
+
+def formation_faults(fleet_state, targets, sailing, spacing):
+    """ Neighbouring targets, ordered up the stream, should be one behind the other about `spacing` apart. """
+    chart = fleet_state["banks"]
+    xs = np.array([p["x"] for p in chart])
+    mid = np.array([(p["south_y"] + p["north_y"]) / 2 for p in chart])
+    arc = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(xs), np.diff(mid)))])
+    slope = np.gradient(mid, xs)
+    names = [n for n in sailing if targets.get(n) is not None and targets[n][0] < fleet_state["harbour_starts_at_x"]]
+    if len(names) < 2:
+        return []
+    x, y = np.array([targets[n] for n in names], float).T
+    along = np.interp(x, xs, arc)
+    across = (y - np.interp(x, xs, mid)) / np.hypot(1.0, np.interp(x, xs, slope))
+    order = np.argsort(-along)
+    found = []
+    for a, b in zip(order[:-1], order[1:]):
+        behind, beside = along[a] - along[b], across[a] - across[b]
+        if np.hypot(behind - spacing, beside) > TOLERANCE * spacing:
+            found.append("%s's and %s's targets are %.2f apart along the stream and %.2f apart sideways; the mission "
+                         "asks for single file, one behind the other, about %.1f between centres."
+                         % (names[a], names[b], behind, abs(beside), spacing))
     return found
 
 

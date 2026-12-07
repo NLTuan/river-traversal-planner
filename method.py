@@ -22,6 +22,7 @@ import dspy
 import numpy as np
 
 from checker import check
+from fleet_world import FORMATION_SPACING
 
 HISTORY = 3             # how many past commands the planner is shown
 REVISIONS = 2           # how many times the model may revise targets the checker faults
@@ -98,8 +99,14 @@ def local_view(fleet_state):
     return view
 
 
+TASK_ONE = ("Give the vehicle named in `vehicle` the point it should head for next in order to accomplish the "
+            "mission.  The vehicles are planned one at a time, from the one furthest up the stream; those already "
+            "planned this command are listed with their targets, and the rest will be planned after this one.  All "
+            "vehicles move at the same time.")
+
+
 def signature(instructions, facts, history, extra_inputs=(), extra_outputs=(), predict=False, problems=False,
-              geometry=False, current=False, strategy=False, no_strategy_output=False):
+              geometry=False, current=False, strategy=False, no_strategy_output=False, single=False):
     fields = {"mission": (str, dspy.InputField())}
     if facts:
         fields["how_commands_work"] = (str, dspy.InputField())
@@ -120,13 +127,19 @@ def signature(instructions, facts, history, extra_inputs=(), extra_outputs=(), p
     if current:
         fields["water_current"] = (dict, dspy.InputField(
             desc="for each sailing vehicle: the velocity (x, y) of the water at its position, which pushes it"))
+    if single:
+        fields["vehicle"] = (str, dspy.InputField(desc="the vehicle to give a target now"))
+        fields["planned_so_far"] = (dict, dspy.InputField(desc="targets already chosen this command for the vehicles planned before this one"))
     for name, kind, desc in extra_inputs:
         fields[name] = (kind, dspy.InputField(desc=desc))
     for name, kind, desc in extra_outputs:
         fields[name] = (kind, dspy.OutputField(desc=desc))
     if strategy and not no_strategy_output:
         fields["strategy"] = (str, dspy.OutputField(desc="which strategy you are using for each vehicle, briefly"))
-    fields["targets"] = (dict[str, tuple[float, float] | None], dspy.OutputField(desc=OUTPUT))
+    if single:
+        fields["target"] = (tuple[float, float] | None, dspy.OutputField(desc="(x, y) for this vehicle, or null for none"))
+    else:
+        fields["targets"] = (dict[str, tuple[float, float] | None], dspy.OutputField(desc=OUTPUT))
     if predict:
         fields["expected"] = (dict[str, tuple[float, float] | None], dspy.OutputField(
             desc="vehicle name -> (x, y) where it will be when targets are next asked for"))
@@ -138,10 +151,10 @@ class Planner:
 
     def __init__(self, facts=False, history=False, reasoning=False, review=False, predict=False,
                  problems=False, checker=False, samples=1, geometry=False, current=False, strategy=False,
-                 seconds_per_command=2.5, top_speed=0.5):
+                 formation=False, sequential=False, seconds_per_command=2.5, top_speed=0.5):
         self.use_facts, self.use_history, self.review, self.predict = facts, history, review, predict
         self.problems, self.checker, self.samples, self.geometry = problems, checker, samples, geometry
-        self.current, self.strategy = current, strategy
+        self.current, self.strategy, self.formation, self.sequential = current, strategy, formation, sequential
         self.revise = dspy.Predict(signature(
             REVISE, facts, history, problems=problems, geometry=geometry, current=current, strategy=strategy, no_strategy_output=True, extra_inputs=[
                 ("proposed_targets", dict, "the targets that were checked"),
@@ -155,6 +168,10 @@ class Planner:
         else:
             self.plan = dspy.Predict(signature(task, facts, history, predict=predict, problems=problems,
                                                     geometry=geometry, current=current, strategy=strategy))
+        if sequential:
+            self.plan_one = dspy.Predict(signature(task.replace(TASK, TASK_ONE), facts, history, predict=predict,
+                                                   problems=problems, geometry=geometry, current=current,
+                                                   strategy=strategy, no_strategy_output=True, single=True))
         self.check = dspy.Predict(signature(
             REVIEW, facts, history, extra_inputs=[("proposed_targets", dict, "the targets under review")],
             extra_outputs=[("problems", str, "what is wrong with the proposal, briefly")], problems=problems,
@@ -186,6 +203,23 @@ class Planner:
             self.history = (self.history + [entry])[-HISTORY:]
         self.before = boats
 
+    def faults(self, state, targets):
+        return check(state, targets, spacing=FORMATION_SPACING if self.formation else None)
+
+    def propose(self, inputs, config=None):
+        """ One plan for all the boats; or, if sequential, one boat at a time with the earlier boats' targets shown. """
+        extra = {"config": config} if config else {}
+        if not self.sequential:
+            return self.plan(**inputs, **extra)
+        boats = inputs["fleet_state"]["vehicles"]
+        order = sorted((n for n, b in boats.items() if b["status"] == "sailing"), key=lambda n: (-boats[n]["position"][0], n))
+        planned = {}
+        for name in order:
+            point = self.plan_one(**inputs, vehicle=name, planned_so_far=dict(planned), **extra).target
+            if point is not None:
+                planned[name] = tuple(point)
+        return dspy.Prediction(targets=planned)
+
     def __call__(self, mission, fleet_state):
         boats = {name: {k: v for k, v in boat.items() if k != "current_here"}
                  for name, boat in fleet_state["vehicles"].items()}
@@ -208,7 +242,7 @@ class Planner:
         if self.predict:
             inputs["last_expectation"] = self.history[-1] if self.expected else {}
         self.expected = {}          # stays empty if this call fails
-        answer = self.plan(**inputs)
+        answer = self.propose(inputs)
         targets, notes = dict(answer.targets), {}
         if getattr(answer, "strategy", None):
             notes["strategy"] = str(answer.strategy)
@@ -228,10 +262,10 @@ class Planner:
             rollout = getattr(dspy.settings.lm, "kwargs", {}).get("rollout_id") or 0
             for k in range(1, self.samples):        # independent plans: a different cache slot each
                 try:
-                    candidates.append(dict(self.plan(**inputs, config={"rollout_id": rollout * 1000 + k}).targets))
+                    candidates.append(dict(self.propose(inputs, {"rollout_id": rollout * 1000 + k}).targets))
                 except Exception as error:
                     notes["sample_error"] = "%s: %s" % (type(error).__name__, str(error)[:200])
-            faults = [check(inputs["fleet_state"], t) for t in candidates]
+            faults = [self.faults(inputs["fleet_state"], t) for t in candidates]
             pick = min(range(len(faults)), key=lambda i: len(faults[i]))        # ties go to the earliest plan
             if self.samples > 1:
                 notes["samples"] = [len(f) for f in faults]
@@ -245,7 +279,7 @@ class Planner:
                 except Exception as error:      # unusable revision: carry out what we have
                     notes["revise_error"] = "%s: %s" % (type(error).__name__, str(error)[:200])
                     break
-                notes["checks"].append(check(inputs["fleet_state"], targets))
+                notes["checks"].append(self.faults(inputs["fleet_state"], targets))
                 if len(notes["checks"][-1]) <= fewest:
                     best, fewest = targets, len(notes["checks"][-1])
             targets = best          # revisions can make things worse: use the model's least faulted attempt
