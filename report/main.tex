@@ -599,6 +599,16 @@ best LLM variant.
 For problems of this kind, the efficient design seems to be a deterministic low-level layer that reacts every step, with the LLM
 used for what changes slowly; we did not build it here because we held the controller fixed, and we leave it as the obvious next step.
 
+\paragraph{Future work.}
+Keeping boats apart removed about a third of boat-on-boat hits without raising boats in, because bank and rock contact then dominates.
+The natural follow-up is to extend the same targeted repair to walls and rocks: re-plan only the boat the checker names, with a clearance
+margin from the banks as well as from teammates, and measure whether the boats saved from each other now reach the harbour.
+A second direction is the 28--37\,\% of the best variant's contacts that no fault in the plan predicted (drift and the current): a
+short probe phase did not help (Section~\ref{sec:negative}), so a better way to let the model anticipate the current, for example from the
+boats' own observed drift rather than a reading, is open.
+Finally, the pilot-selected variants did not all hold up on fresh maps, so any new variant should be chosen on development maps and
+confirmed on both fresh recipes, as we did here.
+
 \paragraph{Use of AI assistants.}
 The code and this report were developed with Claude Code (Anthropic); we ran all experiments and every number in the report is
 produced by \texttt{report\_data.py} from the run logs.
