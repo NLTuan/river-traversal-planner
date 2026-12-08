@@ -15,13 +15,13 @@ from pathlib import Path
 
 import dspy
 import numpy as np
-from fleet_world import parallel_env, MISSION, FLEET_SIZE, MAX_SPEED
-from stream import VARIANTS
-from state import fleet_state
-from controller import paddles_toward
-from method import Planner
-from metrics import score
-from planner import naive_planner, potential_planner, centreline_planner
+from fleet.world.fleet_world import parallel_env, MISSION, FLEET_SIZE, MAX_SPEED
+from fleet.world.stream import VARIANTS
+from fleet.world.state import fleet_state
+from fleet.world.controller import paddles_toward
+from fleet.planning.method import Planner
+from fleet.world.metrics import score
+from fleet.planning.baselines import naive_planner, potential_planner, centreline_planner
 
 MODEL = os.environ.get("FLEET_MODEL", "openai/qwen4:35b-a3b-q4_K_M")
 API_BASE = os.environ.get("FLEET_API_BASE", "http://localhost:11434/v1")

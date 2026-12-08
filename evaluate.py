@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from run import LLM_PLANNERS, MODEL, PLANNERS, configure_llm, run
-from stream import VARIANTS
+from fleet.world.stream import VARIANTS
 
 MEASURES = {
     "arrived": lambda m: m["arrived"],

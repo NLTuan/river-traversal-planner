@@ -4,22 +4,23 @@ Four paddle boats travel in single file up a winding stream to a harbour.  The g
 hard collisions and scraping damage a boat, and a broken boat stays in the stream as a wreck.  An LLM picks a
 target point for each boat, a simple controller drives the boats there, and MPE2 holds the world.
 
-| File | Role |
+Library code lives in the `fleet/` package; the scripts in the top directory are the entry points.
+
+| Path | Role |
 |---|---|
-| `stream.py` | the procedural stream: banks, rocks, current, `VARIANTS` |
-| `fleet_world.py` | boats, motion, collision damage, wrecks, docking, mission text |
-| `state.py` | what the planner is told: the chart (banks, rocks, harbour) and each boat's live readings |
-| `planner.py` | the naive LLM planner (one DSPy call; not told how boats behave or about the current), the potential-field formation baseline and a hand-coded route follower |
-| `controller.py` | turns a target point into left and right paddle commands; ignores the current and obstacles |
-| `run.py` | the loop, model settings and run logging |
-| `method.py` | the improved LLM planner and the parts that can be switched on for the ablation |
-| `checker.py` | finds colliding or blocked paths in proposed targets, for the model to fix |
-| `metrics.py` | formation error, near misses and clearances, computed from a run log |
+| `fleet/world/stream.py` | the procedural stream: banks, rocks, current, `VARIANTS` |
+| `fleet/world/fleet_world.py` | boats, motion, collision damage, wrecks, docking, mission text |
+| `fleet/world/state.py` | what the planner is told: the chart (banks, rocks, harbour) and each boat's live readings |
+| `fleet/world/controller.py` | turns a target point into left and right paddle commands; ignores the current and obstacles |
+| `fleet/world/metrics.py` | formation error, near misses and clearances, computed from a run log |
+| `fleet/planning/baselines.py` | the naive LLM planner (one DSPy call; not told how boats behave or about the current), the potential-field formation baseline and a hand-coded route follower |
+| `fleet/planning/method.py` | the improved LLM planner and the parts that can be switched on for the ablation |
+| `fleet/planning/checker.py` | finds colliding or blocked paths in proposed targets, for the model to fix |
+| `run.py` | the loop, model settings, variant names (`VARIANT_PARTS`) and run logging |
 | `evaluate.py` | runs planners over the same maps and writes the result tables |
 | `rate_sweep.py` | runs the hand-coded planners at several command rates |
 | `report_data.py` | writes every figure and table of the report from the run logs |
-| `plots.py` | quick bar charts from run logs |
-| `viz.py` | plots logged runs |
+| `plots.py`, `viz.py` | quick charts and plots from run logs |
 | `view.py` | stream display for live runs, replays and GIFs |
 
 ## Install and run
@@ -103,7 +104,7 @@ Names are built from parts in `VARIANT_PARTS` in `run.py`.  The final evaluation
 `predict`, `problems`, `checker`, `problems_checker`, `geometry`, `bestof`, `geometry_checker`, `geometry_bestof` and
 `geometry_sequential`, `geometry_separate` and `geometry_bestof_separate`; the others are development pilots (`stream` seeds 100-119).
 
-With the checker, the attempt with the fewest faults is carried out.  The known problems (`PROBLEMS` in `method.py`) list failures seen on development maps, without remedies.
+With the checker, the attempt with the fewest faults is carried out.  The known problems (`PROBLEMS` in `fleet/planning/method.py`) list failures seen on development maps, without remedies.
 
 `evaluate.py --workers 2` needs `OLLAMA_NUM_PARALLEL=2` on the Ollama server to be any faster (about 1.2x here).
 

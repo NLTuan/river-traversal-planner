@@ -14,8 +14,8 @@ from pathlib import Path
 
 import numpy as np
 import pygame
-from fleet_world import VEHICLE_SIZE
-from stream import BANK_SLOWDOWN, HARBOUR_X, Stream
+from fleet.world.fleet_world import VEHICLE_SIZE
+from fleet.world.stream import BANK_SLOWDOWN, HARBOUR_X, Stream
 
 SIZE = 800                      # pixels across the 2 x 2 world
 SCALE = SIZE / 2.0

@@ -1,7 +1,7 @@
 """Formation and safety measures, computed from a run log (so every planner is scored the same way)."""
 import numpy as np
-from fleet_world import VEHICLE_SIZE, FORMATION_SPACING
-from stream import Stream
+from fleet.world.fleet_world import VEHICLE_SIZE, FORMATION_SPACING
+from fleet.world.stream import Stream
 
 TOUCHING = 0.005        # gap (edge to surface) that counts as contact
 NEAR_MISS = 0.03        # coming this close and leaving again without contact is a near miss

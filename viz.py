@@ -7,8 +7,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from fleet_world import VEHICLE_SIZE
-from stream import HARBOUR_X, Stream
+from fleet.world.fleet_world import VEHICLE_SIZE
+from fleet.world.stream import HARBOUR_X, Stream
 
 
 def plot(path):

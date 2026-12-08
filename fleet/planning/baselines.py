@@ -4,7 +4,7 @@ Both take (mission, fleet_state) and return an object whose .targets maps boat n
 """
 import dspy
 import numpy as np
-from fleet_world import FORMATION_SPACING
+from fleet.world.fleet_world import FORMATION_SPACING
 
 
 class NextTargets(dspy.Signature):

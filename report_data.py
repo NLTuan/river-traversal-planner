@@ -12,9 +12,9 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Circle
 import numpy as np
 
-from stream import Stream, make_stream
-from fleet_world import VEHICLE_SIZE
-from checker import check
+from fleet.world.stream import Stream, make_stream
+from fleet.world.fleet_world import VEHICLE_SIZE
+from fleet.planning.checker import check
 
 # categorical slots in fixed order (validated default palette), plus a neutral for the hand-coded planners
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac",

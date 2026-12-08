@@ -21,8 +21,8 @@ it is not given the water current (the baseline never is).
 import dspy
 import numpy as np
 
-from checker import check
-from fleet_world import FORMATION_SPACING
+from fleet.planning.checker import check
+from fleet.world.fleet_world import FORMATION_SPACING
 
 HISTORY = 3             # how many past commands the planner is shown
 REVISIONS = 2           # how many times the model may revise targets the checker faults

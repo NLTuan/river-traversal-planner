@@ -9,7 +9,7 @@ from functools import partial
 import numpy as np
 
 from run import run, potential_planner
-from planner import potential_planner as base
+from fleet.planning.baselines import potential_planner as base
 
 RATES = (1, 5, 10, 25)
 

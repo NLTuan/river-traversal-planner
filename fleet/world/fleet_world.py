@@ -8,7 +8,7 @@ from pettingzoo.utils.conversions import parallel_wrapper_fn
 from mpe2._mpe_utils.core import Agent, World
 from mpe2._mpe_utils.scenario import BaseScenario
 from mpe2._mpe_utils.simple_env import SimpleEnv, make_env
-from stream import HARBOUR_X, VARIANTS, make_stream
+from fleet.world.stream import HARBOUR_X, VARIANTS, make_stream
 
 FLEET_SIZE = 4
 VEHICLE_SIZE = 0.05

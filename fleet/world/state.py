@@ -5,7 +5,7 @@ Observed live: each boat's position, heading, damage and the current where it is
 Not given: the stream's centre line, the current anywhere a boat is not, or anything about the future.
 """
 import numpy as np
-from stream import HARBOUR_X
+from fleet.world.stream import HARBOUR_X
 
 CHART_SPACING = 0.15        # distance between charted bank points along x
 

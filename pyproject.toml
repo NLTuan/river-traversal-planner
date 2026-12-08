@@ -1,7 +1,7 @@
 [project]
 name = "llm-fleet-starter"
 version = "0.1.0"
-description = "Add your description here"
+description = "LLM-guided multi-vehicle missions in a simulated stream (COMP 598)"
 readme = "README.md"
 authors = [
     { name = "NLTuan", email = "lthnguyen27@gmail.com" }
@@ -13,10 +13,3 @@ dependencies = [
     "mpe2>=1.2.0",
     "pettingzoo>=1.27.0",
 ]
-
-[project.scripts]
-llm-fleet-starter = "llm_fleet_starter:main"
-
-[build-system]
-requires = ["uv_build>=0.13.0,<0.14.0"]
-build-backend = "uv_build"

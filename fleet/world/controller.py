@@ -1,6 +1,6 @@
 """Low-level control: turns a target point into two paddle commands.  No planning, no avoidance."""
 import numpy as np
-from fleet_world import MAX_SPEED
+from fleet.world.fleet_world import MAX_SPEED
 
 APPROACH = 2.0      # wanted speed over ground per unit of distance to the target
 TURN_GAIN = 1.5     # steering effort per radian of heading error
