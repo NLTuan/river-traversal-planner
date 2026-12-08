@@ -132,6 +132,10 @@ The seed fixes the whole stream (bends, widths, rocks, crosscurrent).  `stream` 
 `stream_test` has sharper bends, tighter narrows and stronger water, and is held out: do not tune on it.
 The trial number selects an independent set of cached LLM responses.
 
+**Generating variants.**  Any seed gives a new map: `uv run python run.py stream_test --seed 7`, or `--seeds N --first-seed K` in
+`evaluate.py`.  A new recipe is one more entry in `VARIANTS` in `fleet/world/stream.py` (ranges for bend sharpness, width,
+rock count and current strength, drawn once per seed); `make_stream(variant, seed)` builds the map and `--variants NAME` selects it.
+
 ## Coding assistants
 
 Claude Code (Anthropic) wrote most of the code and the report under our direction; every number in the report is produced by `report_data.py` from the run logs.
