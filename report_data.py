@@ -28,10 +28,13 @@ LABEL = {"llm": "Naive LLM (baseline)", "facts": "+ facts", "history": "+ histor
          "+ problems + checker", "geometry": "+ geometry", "bestof": "+ checker + best of 3",
          "geometry_checker": "+ geometry + checker", "geometry_bestof": "+ geometry + checker + best of 3",
          "geometry_sequential": "+ geometry + checker + one boat at a time",
+         "geometry_bestof_separate": "+ geometry + checker + best of 3 + keep boats apart",
+         "geometry_separate": "+ geometry + checker + keep boats apart",
          "potential": "Potential field", "potential_current": "Potential field (reads current)",
          "centreline": "Route follower (reads current)"}
 LLM = ["llm", "facts", "history", "reasoning", "predict", "problems", "checker", "problems_checker", "geometry",
-       "bestof", "geometry_checker", "geometry_bestof", "geometry_sequential"]
+       "bestof", "geometry_checker", "geometry_bestof", "geometry_sequential",
+       "geometry_bestof_separate", "geometry_separate"]
 HANDCODED = ["centreline", "potential_current", "potential"]
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": MUTED, "axes.labelcolor": INK, "text.color": INK,
                      "xtick.color": MUTED, "ytick.color": MUTED, "axes.spines.top": False, "axes.spines.right": False,
@@ -174,7 +177,8 @@ def fig_cost(data):
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.6), sharey=True)
     offsets = {"llm": (8, -14, "left"), "geometry": (6, 8, "left"), "checker": (-6, -15, "right"),
                "geometry_checker": (-6, 9, "right"), "bestof": (6, -14, "left"), "geometry_bestof": (-8, 10, "right"),
-               "geometry_sequential": (8, -6, "left")}
+               "geometry_sequential": (8, -6, "left"), "geometry_bestof_separate": (8, 8, "left"),
+               "geometry_separate": (8, -14, "left")}
     for ax, name in zip(axes, SETS):
         for p in LLM:
             x = np.mean(list(per_map(data[name][p], M("llm_calls")).values()))
@@ -183,15 +187,16 @@ def fig_cost(data):
             ax.errorbar(x, y, yerr=h, fmt="o", color=c, ecolor=c, ms=7, mec="white", mew=1.2, capsize=2.5, lw=1)
             if p in offsets:
                 dx, dy, ha = offsets[p]
-                text = "one boat\nat a time" if p == "geometry_sequential" else \
+                text = {"geometry_sequential": "one boat\nat a time", "geometry_bestof_separate": "best of 3 +\nkeep apart",
+                        "geometry_separate": "keep apart"}.get(p) or \
                     LABEL[p].replace(" (baseline)", "").replace("+ ", "").replace("checker", "check.")
                 ax.annotate(text, (x, y), (dx, dy),
                             textcoords="offset points", fontsize=8, color=INK, ha=ha)
         for p, ls in (("potential", "--"), ("centreline", ":")):
             level = ci(per_map(data[name][p], M("arrived")).values())[0]
             ax.axhline(level, color=HAND, ls=ls, lw=1.2)
-            ax.text(40, level + 0.06, LABEL[p] + " (no LLM)", ha="right", fontsize=8, color=MUTED)
-        ax.set_xlim(0, 41), ax.set_ylim(-0.15, 4.3)
+            ax.text(47, level + 0.06, LABEL[p] + " (no LLM)", ha="right", fontsize=8, color=MUTED)
+        ax.set_xlim(0, 48), ax.set_ylim(-0.15, 4.3)
         ax.set_xlabel("LLM requests per run"), ax.set_title(SET_PLAIN[name], fontsize=10.5)
     axes[0].set_ylabel("boats in the harbour, of 4")
     fig.tight_layout()
@@ -346,10 +351,16 @@ PILOT_LABEL = {**LABEL, "review": "+ review (second call)", "predict_facts": "+ 
                "geometry_bestof_strategy": "+ geometry + checker + best of 3 + strategy menu",
                "geometry_bestof_formation": "+ geometry + checker + best of 3 + formation faults",
                "geometry_sequential_formation": "+ geometry + checker + one boat at a time + formation faults",
-               "geometry_bestof5": "+ geometry + checker + best of 5"}
+               "geometry_bestof5": "+ geometry + checker + best of 5",
+               "cautious": "+ facts + geometry + checker + best of 3 + probe phase",
+               "cautious_nofacts": "+ geometry + checker + best of 3 + probe phase",
+               "geometry_repair": "+ geometry + checker + per-boat repair"}
+PILOT_LABEL["geometry_bestof_separate"] = "+ geometry + checker + best of 3 + keep boats apart (pilot)"
+PILOT_LABEL["geometry_separate"] = "+ geometry + checker + keep boats apart (pilot)"
 PILOT_ORDER = ["llm", "facts", "history", "reasoning", "review", "predict", "predict_facts", "context_reasoning", "full", "problems",
                "problems_reasoning", "checker", "problems_checker", "geometry", "geometry_checker", "bestof", "geometry_bestof", "geometry_sequential",
                "geometry_bestof_formation", "geometry_sequential_formation", "geometry_bestof5",
+               "cautious", "cautious_nofacts", "geometry_repair", "geometry_separate", "geometry_bestof_separate",
                "current", "geometry_current", "geometry_bestof_current", "strategy", "geometry_strategy", "geometry_bestof_strategy"]
 
 

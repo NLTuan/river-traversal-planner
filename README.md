@@ -91,13 +91,17 @@ that the boats move at the same time.
 | `geometry_bestof` | per-boat view | | | code check on 3 plans, best one used, up to 2 revisions | |
 | `geometry_sequential` | per-boat view | | | code check, up to 2 revisions | one call per boat, lead first, each sees the earlier targets |
 | `geometry_bestof_formation`, `geometry_sequential_formation` | as above | | | the check also faults targets not in single file | |
+| `geometry_repair` | per-boat view | | | code check; each faulted boat re-planned alone (up to 6 repairs) | pilot |
+| `geometry_separate` | per-boat view | | | as `geometry_repair`, and the check also flags boat paths within 0.05 of touching | final |
+| `geometry_bestof_separate` | per-boat view | | | as `geometry_separate`, starting from the best of 3 plans | final |
+| `cautious`, `cautious_nofacts` | per-boat view (`cautious` also the facts) | | | best of 3 | probe phase: commands every 5 steps until step 25 (pilot) |
 | `geometry_bestof5` | per-boat view | | | as `geometry_bestof` with 5 plans | |
 | `current`, `geometry_current`, `geometry_bestof_current` | water velocity at each boat's position | | | | |
 | `strategy`, `geometry_strategy`, `geometry_bestof_strategy` | a menu of named strategies | | | | |
 
 Names are built from parts in `VARIANT_PARTS` in `run.py`.  The final evaluation covers `llm`, `facts`, `history`, `reasoning`,
 `predict`, `problems`, `checker`, `problems_checker`, `geometry`, `bestof`, `geometry_checker`, `geometry_bestof` and
-`geometry_sequential`; the others are development pilots (`stream` seeds 100-119).
+`geometry_sequential`, `geometry_separate` and `geometry_bestof_separate`; the others are development pilots (`stream` seeds 100-119).
 
 With the checker, the attempt with the fewest faults is carried out.  The known problems (`PROBLEMS` in `method.py`) list failures seen on development maps, without remedies.
 
@@ -105,7 +109,7 @@ With the checker, the attempt with the fewest faults is carried out.  The known 
 
 ## Reproducing the report
 
-The best variant is `geometry_bestof`.  Everything below runs on a local Ollama server with `qwen4:35b-a3b-q4_K_M`;
+The best variants are `geometry_bestof` and `geometry_bestof_separate` (tied on boats in; the latter has fewer boat-on-boat hits).  Everything below runs on a local Ollama server with `qwen4:35b-a3b-q4_K_M`;
 `cache/` holds every LLM response used, so reruns with the same trial numbers replay without the model.
 
 ```

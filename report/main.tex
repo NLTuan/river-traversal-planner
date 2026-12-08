@@ -35,7 +35,7 @@ Four paddle boats must travel up a winding stream to a harbour in single file, a
 while a small local language model (Qwen4 35B-A3B, 4-bit) chooses where each boat should head every 2.5\,s.
 The naive controller, which receives the mission and the boats' state and returns four target points, gets
 $0.32\pm0.23$ of the four boats into the harbour on development maps and \emph{none} on held-out maps.
-We tried twelve LLM-side variants in the final evaluation (and several more in pilots), with the model, mission and low-level controller fixed.
+We tried fourteen LLM-side variants in the final evaluation (and several more in pilots), with the model, mission and low-level controller fixed.
 Prompt-level aids (stating how commands are carried out, a history of past commands, reasoning, expected-versus-actual
 predictions, a list of known problems, current readings, a strategy menu) did not help measurably.
 Two aids that move geometric work out of the model did: a per-boat summary of the chart (room to the banks, the channel
@@ -45,6 +45,10 @@ Together they reach $1.64\pm0.53$ boats in on development maps and $0.66\pm0.36$
 the number of LLM requests.
 Planning the boats one at a time, lead first, with each boat's plan shown the earlier targets, was added after a pilot favoured it;
 on fresh maps it reached $1.32\pm0.43$ and $0.40\pm0.20$, clearly above the baseline but not above best of 3.
+A last variant targets the largest single cause of damage, boats hitting each other: when the checker names a boat, only that boat is re-planned
+with the others held fixed, and the checker also flags paths that pass within 0.05 of touching.
+Combined with best of 3 it halves-to-thirds boat-on-boat contact (2.80 against 4.44 hits per run on development maps) but not the number of boats in
+($1.76\pm0.42$ and $0.72\pm0.33$, statistically tied with best of 3), because bank and rock contact remains.
 They do \emph{not} improve formation quality, and a hand-coded potential field still beats them by a wide margin
 ($3.88$ and $2.84$ boats in); at the same one-command-per-2.5\,s rate the potential field falls to
 $1.20\pm0.49$ and $0.56\pm0.42$, which is about where the best LLM variant sits.
@@ -71,7 +75,7 @@ other boats; and boats that hit things take damage and eventually break.
 \begin{itemize}\setlength{\itemsep}{0pt}
 \item built a stream world with a hidden current and two map recipes, one held out for testing (Section~\ref{sec:env});
 \item implemented a naive LLM baseline and two hand-coded planners that use no LLM (Section~\ref{sec:baselines});
-\item built twelve LLM-side variants on top of the \emph{same} model and controller and ran all of them, plus the baseline, on
+\item built fourteen LLM-side variants on top of the \emph{same} model and controller and ran all of them, plus the baseline, on
       25 fresh maps $\times$ 2 trials on each map recipe (Sections~\ref{sec:method} and~\ref{sec:results});
 \item analysed how boats fail (Section~\ref{sec:failures}) and what did not work (Section~\ref{sec:negative}).
 \end{itemize}
@@ -81,8 +85,10 @@ other boats; and boats that hit things take damage and eventually break.
 to the prompt does not.
 (ii)~The best variant raises boats in from $0.32$ to $1.64$ (development) and from $0.00$ to $0.66$ (held out), but never
 brings more than 18\,\% of runs to all four boats in on development maps and 0\,\% on held-out maps.
-(iii)~Formation error is unchanged for every LLM variant.
-(iv)~A simple potential field is far better, and much of its advantage comes from commanding every step rather than every 25.
+(iii)~Making boats avoid each other cuts boat-on-boat hits by about a third but does not raise boats in measurably, because walls and rocks
+take over as the main cause of damage.
+(iv)~Formation error is unchanged for every LLM variant.
+(v)~A simple potential field is far better, and much of its advantage comes from commanding every step rather than every 25.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Environment}\label{sec:env}
@@ -240,11 +246,14 @@ Figure~\ref{fig:arch} shows the full system.
   faulted proceeds to revision.
 \item[\emph{one boat at a time}] instead of one call for all four boats, one call per boat, in order from the boat furthest up the stream;
   each call is shown the targets already chosen for the boats ahead of it. The checker and revisions then run on the whole plan.
+\item[\emph{keep boats apart}] aimed at boat-on-boat damage. The checker also reports two boats whose paths pass within 0.05 of touching, not only
+  those that would collide, and, instead of asking for a whole new plan, each faulted boat is re-planned in a one-boat call that sees the
+  other boats' targets as fixed (up to six repairs per command). It is used alone and combined with best of 3.
 \end{description}
 All improved variants also add ``All vehicles move at the same time'' to the instruction.
 \emph{Review} (a second LLM call that criticises its own plan), \emph{current readings}, a \emph{strategy menu},
-\emph{formation faults} (the checker also reporting targets that are not in single file about 0.2 apart) and \emph{best of 5}
-were tried in pilots only (Section~\ref{sec:negative}).
+\emph{formation faults} (the checker also reporting targets that are not in single file about 0.2 apart), \emph{best of 5} and a
+\emph{probe phase} (commands every 0.5\,s for the first 2.5\,s, to learn how the boats respond) were tried in pilots only (Section~\ref{sec:negative}).
 
 \paragraph{Is the checker cheating?}
 It is hand-written code, so an honest reading is that this is a verifier of the LLM's output, one of the ideas the assignment
@@ -276,7 +285,7 @@ stretches (a survivorship effect that flatters them).
 The unit is the map: trials on one map are averaged, then we report the mean over maps with a 95\,\% interval
 ($1.96$ standard errors).
 Differences between variants use the same maps (paired), so they are tighter than the intervals of the separate means.
-We ran twelve variants and did not correct for multiple comparisons.
+We ran fourteen variants and did not correct for multiple comparisons.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Results}\label{sec:results}
@@ -338,6 +347,12 @@ Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the
   best of 3). On fresh maps it is $+1.00\pm0.36$ (better on 18 maps, worse on 1) and $+0.40\pm0.20$ (better on 12, never worse) against the
   baseline, but below best of 3 ($-0.32\pm0.34$ and $-0.26\pm0.38$ against it, so not distinguishable). The pilot ranking did not
   hold up, an example of picking the best of several noisy pilots.
+\item \textbf{Keeping boats apart} (re-planning only the faulted boat, plus a 0.05 clearance margin) is $+0.86\pm0.35$ and $+0.44\pm0.26$ alone and
+  $+1.44\pm0.46$ (better on 21 maps, worse on 2) and $+0.72\pm0.33$ (better on 13, never worse) with best of 3, the highest point estimates of all variants.
+  Against best of 3 on the same maps the difference is only $+0.12\pm0.47$ and $+0.06\pm0.40$ boats in, so the two are tied on boats in.
+  What does change is boat-on-boat contact: $-1.64\pm0.54$ hits per run (development) and $-1.22\pm0.95$ (held out); alone it is $-1.00\pm0.70$ and $-1.48\pm0.85$.
+  Bank and rock hits rise slightly (4.1 to 4.8 development; 5.2 to 5.1 held out), so the saved boats meet the walls instead.
+  This variant was designed after the damage analysis below and chosen from a 20-map pilot (33 boats of 80 against 26 for best of 3), then run on fresh maps.
 \item \textbf{Known problems} help a little when added to the checker on development maps ($+0.60$ against $+0.40$) and not on
   held-out maps, and the list was written from development failures, so we do not count this.
 \end{itemize}
@@ -350,6 +365,7 @@ Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the
 \end{figure}
 The baseline makes 4.1 requests per run (3.4 on held-out maps).
 The checker variants make 18--22, best of 3 makes 32--38, planning one boat at a time 36--38, and the geometry view adds almost nothing (4.8).
+Keeping boats apart adds repair calls: 31 requests alone and 42 with best of 3 on development maps.
 Geometry is therefore the cheapest improvement per request, and the full combination the most expensive; in the development pilots the best
 variant took roughly six times the baseline's LLM time per run.
 
@@ -372,7 +388,7 @@ The LLM variants command every 25 steps.}\label{fig:rate}
 \end{figure}
 
 \subsection{Formation}
-Formation error is 0.157--0.199 for every LLM variant on development maps and 0.167--0.192 on held-out maps, against
+Formation error is 0.157--0.215 for every LLM variant on development maps and 0.167--0.23 on held-out maps, against
 0.169 and 0.167 for the baseline: no variant forms a better line.
 The potential field's 0.073 (0.093 held out) shows what is attainable.
 The improvements raise the number of boats that arrive, not the quality of the formation.
@@ -435,6 +451,42 @@ at the first command, the three sampled plans typically had 1--4 faults, and \an
 plans still had at least one (baseline: \anyFaultNaiveDev\,\% and \anyFaultNaiveTest\,\%).
 A fault-free plan exists: ``everyone steps 0.1 forward from where it is'' had no faults in \forwardFree{} of the \forwardTotal{} start states of the final maps.
 
+\subsection{When and why damage happens}\label{sec:anatomy}
+We split each run into contact episodes (damaging contacts separated by more than three quiet steps) and attributed each to what was
+nearest at the time: another boat, a teammate's wreck, a bank or a rock.
+Figure~\ref{fig:first} shows the commonest pattern and Figure~\ref{fig:cases} six individual cases.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.7\textwidth]{fig_first_command.png}
+\caption{The first command on one development map (seed 5). Naive LLM (top) and best variant (bottom): dots are starts, stars and dotted
+lines are the targets sent, solid lines are the first 25 steps, crosses are first damage.}\label{fig:first}
+\end{figure}
+
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{When: at the very first command.} 48\,\% (development) and 59\,\% (held out) of the baseline's contact episodes, and 58--70\,\% of
+  its damage, happen within the first 25 steps. Contacts peak 5--14 steps after any command, that is, when a long hop is being carried out.
+\item \textbf{Why: the plan was wrong and the chart said so.} For the baseline 96\,\% of contacts were predictable, meaning the plan in force
+  had a checker fault naming the boat that was hit. Boats and teammates' wrecks account for 53--58\,\% of contact episodes; banks for about 37\,\% of damage.
+\item \textbf{What the best variant changes.} Contacts per 100 boat-steps (which corrects for boats having stopped) fall from 2.94 to 1.46 on
+  development maps and from 3.47 to 1.70 on held-out maps. A contact also becomes less likely to break the boat: 91\,\% to 62\,\% and
+  98\,\% to 83\,\%.
+\item \textbf{What remains.} 28--37\,\% of the best variant's contacts are not predicted by any fault in its plan. They come from
+  drift and dynamics (current crosswind, boats overshooting), for example case D, where a clean plan still pushes a boat into the bank.
+  Case F shows the other residue: faults still present in the plan that was carried out.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_damage_cases.png}
+\caption{Six damage cases. A and B: the naive LLM gives the lead slot to the boat at the back, and sends a boat across a bend. C--F: the
+best variant, with a rock the plan passes through, an unpredicted push into the bank, a wreck, and a plan that kept faults.}\label{fig:cases}
+\end{figure}
+
+Of the measures tried, the geometry view and checker with best of 3 and the boat-avoidance repair attack exactly these causes. The first
+halves the contact rate, the second removes about a third of boat-on-boat hits (Section~\ref{sec:results}); neither touches the unpredicted
+share, which would need the model to anticipate the current, something none of our prompt-level aids achieved.
+
 \subsection{Annotated transcript}
 Map seed 11, development recipe, trial 0.
 The state at step 0 is the same for both planners: four boats at $(-0.85,-0.06)$, $(-0.85,-0.24)$, $(-0.70,-0.11)$ and
@@ -491,6 +543,9 @@ Table~\ref{tab:pilot} lists the pilots; all pilot differences are within noise.
   one boat at a time. Formation error stayed at 0.18 for best of 3 and fell to 0.16 only where fewer boats arrived, which the
   survivorship effect would also produce. About half of the baseline's and best variant's logged plans had such a fault, yet the
   model did not repair them.
+\item \textbf{Probe phase} (a more cautious planner: commands every 5 steps until step 25, so the model sees how the boats move before
+  committing to long hops): 16 boats in of 80 with the facts statement and 25 without, against 26 for plain best of 3 on the same
+  20 maps, at 40--45 requests per run against 28 (Table~\ref{tab:pilot}). No gain, at higher cost.
 \item \textbf{Best of 5 instead of best of 3}: 23 boats in of 80 against 26, at 40 requests per run against 28. More samples did not help.
 \item \textbf{Replanning every 10 steps instead of 25} (Table~\ref{tab:rate10}): no reliable gain for the baseline; the checker
   variant improved from 0.65 to 0.85 boats in at twice the cost, within noise.
@@ -524,7 +579,7 @@ the table only.}\label{tab:pilot}
 \item \textbf{Hand-coded comparisons.} They were tuned on development maps (the potential field on seeds 0--49), they act every step, and
   two of them read the current, so they are references, not equal-footing competitors; Figure~\ref{fig:rate} gives a like-for-like view.
 \item \textbf{Formation error} is only defined while two boats sail and so favours planners that lose boats early.
-\item \textbf{Statistics.} Intervals assume roughly normal map-level means; 25 maps and 11 variants mean some ``significant'' results
+\item \textbf{Statistics.} Intervals assume roughly normal map-level means; 25 maps and 13 variants mean some ``significant'' results
   could be chance. Per-run LLM time was measured with two requests in flight and so is not a clean latency.
 \item \textbf{Interpreting damage attribution.} Attributing damage to the nearest object is a heuristic; contacts with a boat at
   the same moment as a bank are assigned to whichever is closer.
