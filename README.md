@@ -139,4 +139,4 @@ rock count and current strength, drawn once per seed); `make_stream(variant, see
 
 ## Coding assistants
 
-Claude Code (Anthropic) wrote most of the code and the report under our direction; every number in the report is produced by `report_data.py` from the run logs.
+Claude Code (Anthropic) wrote most of the code and the report under our direction; the report's figures and tables are produced by `report_data.py` from the run logs.

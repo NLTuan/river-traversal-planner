@@ -42,12 +42,12 @@ Two aids that move geometric work out of the model did: a per-boat summary of th
 ahead, rocks ahead, nearby teammates) and a code \emph{checker} that reports which proposed paths hit a bank or rock
 or would collide, after which the model revises its plan, combined with choosing the least faulted of three sampled plans.
 Together they reach $1.64\pm0.53$ boats in on development maps and $0.66\pm0.36$ on held-out maps, at roughly nine to eleven times
-the number of LLM requests.
+the number of LLM requests (8.5 on development maps, 11 held out).
 Planning the boats one at a time, lead first, with each boat's plan shown the earlier targets, was added after a pilot favoured it;
 on fresh maps it reached $1.32\pm0.43$ and $0.40\pm0.20$, clearly above the baseline but not above best of 3.
-A last variant targets the largest single cause of damage, boats hitting each other: when the checker names a boat, only that boat is re-planned
+A last variant targets the largest cause of damage on development maps, boats hitting each other: when the checker names a boat, only that boat is re-planned
 with the others held fixed, and the checker also flags paths that pass within 0.05 of touching.
-Combined with best of 3 it halves-to-thirds boat-on-boat contact (2.80 against 4.44 hits per run on development maps) but not the number of boats in
+Combined with best of 3 it cuts boat-on-boat hits by a quarter to a third (2.80 against 4.44 per run on development maps, 3.42 against 4.64 held out) but not the number of boats in
 ($1.76\pm0.42$ and $0.72\pm0.33$, statistically tied with best of 3), because bank and rock contact remains.
 They do \emph{not} improve formation quality, and a hand-coded potential field still beats them by a wide margin
 ($3.88$ and $2.84$ boats in); at the same one-command-per-2.5\,s rate the potential field falls to
@@ -85,9 +85,9 @@ other boats; and boats that hit things take damage and eventually break.
 to the prompt does not.
 (ii)~The best variant raises boats in from $0.32$ to $1.64$ (development) and from $0.00$ to $0.66$ (held out), but never
 brings more than 18\,\% of runs to all four boats in on development maps and 0\,\% on held-out maps.
-(iii)~Making boats avoid each other cuts boat-on-boat hits by about a third but does not raise boats in measurably, because walls and rocks
+(iii)~Making boats avoid each other cuts boat-on-boat hits by a quarter to a third but does not raise boats in measurably, because walls and rocks
 take over as the main cause of damage.
-(iv)~Formation error is unchanged for every LLM variant.
+(iv)~No LLM variant improves formation error.
 (v)~A simple potential field is far better, and much of its advantage comes from commanding every step rather than every 25.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -351,7 +351,7 @@ Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the
   $+1.44\pm0.46$ (better on 21 maps, worse on 2) and $+0.72\pm0.33$ (better on 13, never worse) with best of 3, the highest point estimates of all variants.
   Against best of 3 on the same maps the difference is only $+0.12\pm0.47$ and $+0.06\pm0.40$ boats in, so the two are tied on boats in.
   What does change is boat-on-boat contact: $-1.64\pm0.54$ hits per run (development) and $-1.22\pm0.95$ (held out); alone it is $-1.00\pm0.70$ and $-1.48\pm0.85$.
-  Bank and rock hits rise slightly (4.1 to 4.8 development; 5.2 to 5.1 held out), so the saved boats meet the walls instead.
+  Bank and rock hits rise slightly on development maps (4.1 to 4.8) and are unchanged held out (5.2 to 5.1), so on development maps some saved boats seem to meet the walls instead.
   This variant was designed after the damage analysis below and chosen from a 20-map pilot (33 boats of 80 against 26 for best of 3), then run on fresh maps.
 \item \textbf{Known problems} help a little when added to the checker on development maps ($+0.60$ against $+0.40$) and not on
   held-out maps, and the list was written from development failures, so we do not count this.
@@ -427,13 +427,14 @@ The baseline asks each boat to cover on average \reachNaiveDev{} per command on 
 most of what a boat can do in 2.5\,s against the current.
 The best variant asks for \reachBestDev{} and \reachBestTest{}.
 Its bank faults drop from \faultsBankNaiveDev{} to \faultsBankBestDev{} (development) and \faultsBankNaiveTest{} to \faultsBankBestTest{} (held out), which is
-where most of its gain comes from, but rock faults rise (\faultsRockNaiveDev{} to \faultsRockBestDev{}), so shorter hops trade one hazard for another.
+likely where much of its gain comes from. Rock faults change less and not in one direction: they fall on development maps
+(\faultsRockNaiveDev{} to \faultsRockBestDev{}) and rise held out (\faultsRockNaiveTest{} to \faultsRockBestTest{}).
 
-\paragraph{Boats hit each other more than anything else.}
+\paragraph{Boats hitting each other is a leading cause.}
 Attributing each increase in damage to the nearest of a bank, a rock or another boat gives Figure~\ref{fig:causes}.
 Boat-on-boat contact accounts for 54--60\,\% of the damage of the baseline and the checker variant, and
 44--52\,\% of the best variant's.
-The potential field's few losses are almost all on rocks.
+The potential field's few losses are mostly on rocks.
 
 \begin{figure}[t]
 \centering
@@ -447,7 +448,7 @@ cases (\flaggedIntervals{} boat-intervals), against \unflaggedDamaged\,\% for bo
 boat-intervals named in a fault contain \damageCovered\,\% of all damage.
 The unflagged group is small because almost every baseline plan has a fault.
 Model failures are not due to the checker being wrong, then, but to the model not producing plans without faults:
-at the first command, the three sampled plans typically had 1--4 faults, and \anyFaultBestDev\,\% (development) and \anyFaultBestTest\,\% (held out) of all the best variant's carried-out
+at the first command, the three sampled plans typically had 3--6 faults (median 4), and \anyFaultBestDev\,\% (development) and \anyFaultBestTest\,\% (held out) of all the best variant's carried-out
 plans still had at least one (baseline: \anyFaultNaiveDev\,\% and \anyFaultNaiveTest\,\%).
 A fault-free plan exists: ``everyone steps 0.1 forward from where it is'' had no faults in \forwardFree{} of the \forwardTotal{} start states of the final maps.
 
@@ -489,7 +490,7 @@ best variant, with a rock the plan passes through, an unpredicted push into the 
 \end{figure}
 
 Of the measures tried, the geometry view and checker with best of 3 and the boat-avoidance repair attack exactly these causes. The first
-halves the contact rate, the second removes about a third of boat-on-boat hits (Section~\ref{sec:results}); neither touches the unpredicted
+halves the contact rate, the second removes a quarter to a third of boat-on-boat hits (Section~\ref{sec:results}); neither is designed to address the unpredicted
 share, which would need the model to anticipate the current, something none of our prompt-level aids achieved.
 
 \subsection{Annotated transcript}
@@ -517,7 +518,7 @@ kept             : plan 3 -> vehicle_0 (-0.35,-0.15)  vehicle_1 (-0.55,-0.25)
 \end{lstlisting}
 \emph{Annotation:} the model picks short hops that keep the boats apart; two revisions did not beat the third sample, so the
 plan with one fault was kept.
-By step 25 one boat has 0.19 damage, but all four are sailing and more than 0.1 apart.
+By step 25 two boats have taken light damage (0.10 and 0.19), but all four are sailing and their centres are more than 0.15 apart.
 At step 50 the checker catches ``\texttt{vehicle\_0}'s path hits the south bank near $(0.23,-0.10)$'', and the revision
 moves its target from $(0.76,0.13)$ to $(0.35,0.20)$, away from the bank.
 All four boats reach the harbour (steps 114, 131, 204, 253).
@@ -529,7 +530,8 @@ why we keep the best attempt.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{What did not work}\label{sec:negative}
 These results come from pilots on development maps 100--119 (one trial, some only 100--109) and from the final evaluation.
-Table~\ref{tab:pilot} lists the pilots; all pilot differences are within noise.
+Table~\ref{tab:pilot} lists the pilots. With 10--20 maps and one trial they can only show large effects: several geometry and checker
+variants stand out from the baseline, but the differences between those variants are small, and picking the highest is unreliable.
 
 \begin{itemize}\setlength{\itemsep}{1pt}
 \item \textbf{Facts, history, reasoning, predict, known problems} (final evaluation): no measurable gain, and for facts, history and
@@ -540,14 +542,14 @@ Table~\ref{tab:pilot} lists the pilots; all pilot differences are within noise.
   twice the cost; its second call also failed to parse twice.
 \item \textbf{Current readings} (the water's velocity at each boat's position, no advice): $+0.05\pm0.41$ boats in alone and +3
   boats of 80 on the best variant; the model does not turn a reading into a good aim point.
-\item \textbf{Strategy menu} (single file, staggered release, hold): the model picked ``single file'' at every first command
-  and rarely held a boat back (at most 28 of the best variant's 126 commands did); boats in fell for geometry (7 of 80 against 16) and the best variant (22 against 26).
+\item \textbf{Strategy menu} (single file, staggered release, hold): the model picked ``single file'' at 19 of 20 first commands
+  and rarely held a boat back (only 26 of the best variant's 126 stated strategies mentioned holding or staggering); boats in fell for geometry (7 of 80 against 16) and the best variant (22 against 26).
   Naming a strategy is not the same as carrying it out.
 \item \textbf{Formation faults} (the checker also faults neighbouring targets that are not in single file about 0.2 apart, in the
   mission's own words, with no suggested fix): 22 boats in of 80 on the best-of-3 variant against 26 without, and 14 against 30 for
   one boat at a time. Formation error stayed at 0.18 for best of 3 and fell to 0.16 only where fewer boats arrived, which the
-  survivorship effect would also produce. About half of the baseline's and best variant's logged plans had such a fault, yet the
-  model did not repair them.
+  survivorship effect would also produce. In these pilots 15\,\% of the baseline's logged plans and 54\,\% of the best-of-3 variant's had such a fault, and with the checker reporting it
+  the model still left 26\,\% of plans with one.
 \item \textbf{Probe phase} (a more cautious planner: commands every 5 steps until step 25, so the model sees how the boats move before
   committing to long hops): 16 boats in of 80 with the facts statement and 25 without, against 26 for plain best of 3 on the same
   20 maps, at 40--45 requests per run against 28 (Table~\ref{tab:pilot}). No gain, at higher cost.
@@ -584,7 +586,7 @@ the table only.}\label{tab:pilot}
 \item \textbf{Hand-coded comparisons.} They were tuned on development maps (the potential field on seeds 0--49), they act every step, and
   two of them read the current, so they are references, not equal-footing competitors; Figure~\ref{fig:rate} gives a like-for-like view.
 \item \textbf{Formation error} is only defined while two boats sail and so favours planners that lose boats early.
-\item \textbf{Statistics.} Intervals assume roughly normal map-level means; 25 maps and 13 variants mean some ``significant'' results
+\item \textbf{Statistics.} Intervals assume roughly normal map-level means; 25 maps and 14 variants mean some ``significant'' results
   could be chance. Per-run LLM time was measured with two requests in flight and so is not a clean latency.
 \item \textbf{Interpreting damage attribution.} Attributing damage to the nearest object is a heuristic; contacts with a boat at
   the same moment as a bank are assigned to whichever is closer.
@@ -597,15 +599,15 @@ close together, it loses most of its boats within two commands and never gets a 
 Telling it more, in words, did not change that.
 What helped was taking geometric work away from it (a derived view of the chart) and checking its plans with code, then letting
 it revise and choosing among samples.
-That raised boats in five-fold on development maps and brought some boats home on held-out maps, at nine to eleven times the requests,
+That raised boats in five-fold on development maps and brought some boats home on held-out maps, at about nine to eleven times the requests,
 without improving formation.
-A potential field that acts every step is still far ahead, and one forced to act as rarely as the LLM is not much better than the
+A potential field that acts every step is still far ahead, and one forced to act as rarely as the LLM does no better than the
 best LLM variant.
 For problems of this kind, the efficient design seems to be a deterministic low-level layer that reacts every step, with the LLM
 used for what changes slowly; we did not build it here because we held the controller fixed, and we leave it as the obvious next step.
 
 \paragraph{Future work.}
-Keeping boats apart removed about a third of boat-on-boat hits without raising boats in, because bank and rock contact then dominates.
+Keeping boats apart removed a quarter to a third of boat-on-boat hits without raising boats in, because bank and rock contact then dominates.
 The natural follow-up is to extend the same targeted repair to walls and rocks: re-plan only the boat the checker names, with a clearance
 margin from the banks as well as from teammates, and measure whether the boats saved from each other now reach the harbour.
 A second direction is the \anatBestDevUnpredicted--\anatBestTestUnpredicted\,\% of the best variant's contacts that no fault in the plan predicted (drift and the current): a
@@ -615,8 +617,8 @@ Finally, the pilot-selected variants did not all hold up on fresh maps, so any n
 confirmed on both fresh recipes, as we did here.
 
 \paragraph{Use of AI assistants.}
-The code and this report were developed with Claude Code (Anthropic); we ran all experiments and every number in the report is
-produced by \texttt{report\_data.py} from the run logs.
+The code and this report were developed with Claude Code (Anthropic); the experiments were run with it under our direction. The figures and tables of the results are produced
+by \texttt{report\_data.py} from the run logs.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \begin{thebibliography}{9}\small
@@ -675,7 +677,8 @@ python report_data.py                                         # every figure and
 \end{lstlisting}
 Planner names for \texttt{--planners}: \texttt{llm}, \texttt{facts}, \texttt{history}, \texttt{reasoning}, \texttt{predict},
 \texttt{problems}, \texttt{checker}, \texttt{problems\_checker}, \texttt{geometry}, \texttt{bestof}, \texttt{geometry\_checker},
-\texttt{geometry\_bestof}, and the hand-coded \texttt{potential}, \texttt{potential\_current}, \texttt{centreline}.
+\texttt{geometry\_bestof}, \texttt{geometry\_sequential}, \texttt{geometry\_separate},
+\texttt{geometry\_bestof\_separate}, and the hand-coded \texttt{potential}, \texttt{potential\_current}, \texttt{centreline}.
 
 \paragraph{Reply format.}
 DSPy's default reply format caused many unparsable replies from this model, which triggered silent retries; all reported results
