@@ -31,28 +31,13 @@
 \maketitle
 
 \begin{abstract}
-Four paddle boats must travel up a winding stream to a harbour in single file, against a current they are not told about,
-while a small local language model (Qwen4 35B-A3B, 4-bit) chooses where each boat should head every 2.5\,s.
-The naive controller, which receives the mission and the boats' state and returns four target points, gets
-$0.32\pm0.23$ of the four boats into the harbour on development maps and \emph{none} on held-out maps.
-We tried fourteen LLM-side variants in the final evaluation (and several more in pilots), with the model, mission and low-level controller fixed.
-Prompt-level aids (stating how commands are carried out, a history of past commands, reasoning, expected-versus-actual
-predictions, a list of known problems, current readings, a strategy menu) did not help measurably.
-Two aids that move geometric work out of the model did: a per-boat summary of the chart (room to the banks, the channel
-ahead, rocks ahead, nearby teammates) and a code \emph{checker} that reports which proposed paths hit a bank or rock
-or would collide, after which the model revises its plan, combined with choosing the least faulted of three sampled plans.
-Together they reach $1.64\pm0.53$ boats in on development maps and $0.66\pm0.36$ on held-out maps, at roughly nine to eleven times
-the number of LLM requests (8.5 on development maps, 11 held out).
-Planning the boats one at a time, lead first, with each boat's plan shown the earlier targets, was added after a pilot favoured it;
-on fresh maps it reached $1.32\pm0.43$ and $0.40\pm0.20$, clearly above the baseline but not above best of 3.
-A last variant targets the largest cause of damage on development maps, boats hitting each other: when the checker names a boat, only that boat is re-planned
-with the others held fixed, and the checker also flags paths that pass within 0.05 of touching.
-Combined with best of 3 it cuts boat-on-boat hits by a quarter to a third (2.80 against 4.44 per run on development maps, 3.42 against 4.64 held out) but not the number of boats in
-($1.76\pm0.42$ and $0.72\pm0.33$, statistically tied with best of 3), because bank and rock contact remains.
-They do \emph{not} improve formation quality, and a hand-coded potential field still beats them by a wide margin
-($3.88$ and $2.84$ boats in); at the same one-command-per-2.5\,s rate the potential field falls to
-$1.20\pm0.49$ and $0.56\pm0.42$, which is about where the best LLM variant sits.
-We analyse where and why boats break and report all negative results.
+A small local language model (Qwen4 35B-A3B, 4-bit) plans for four boats travelling in single file up a winding stream, against a
+current it is not told about.
+The naive planner gets $0.32\pm0.23$ of the four boats into the harbour on development maps and none on held-out maps.
+Adding explanations to the prompt did not help measurably.
+Moving the geometric work out of the model did: a summary of the surroundings of each boat, a code checker whose faults the model
+must fix, and a choice among three sampled plans raise this to $1.64\pm0.53$ and $0.66\pm0.36$, at about ten times the LLM requests.
+Formation quality does not improve, and a hand-coded potential field acting every step remains far better.
 \end{abstract}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
