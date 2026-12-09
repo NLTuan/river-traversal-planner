@@ -16,7 +16,7 @@ from view import SIZE, StreamView
 # the naive planner's instruction, as in fleet/planning/baselines.py
 NAIVE = "Give each vehicle the point it should head for next in order to accomplish the mission."
 WIDTH, HEIGHT, PANEL = 1200, 700, (600, 450)
-FPS, STRIDE, CARD_SECONDS, END_SECONDS = 15, 3, 6, 3
+FPS, STRIDE, CARD_SECONDS, END_SECONDS = 15, 3, 11, 3
 FONTS = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
 BG, INK, MUTED, GOOD, BAD = (17, 24, 33), (240, 244, 248), (160, 172, 186), (96, 211, 130), (255, 110, 100)
 
@@ -27,6 +27,27 @@ SHORT = {"llm": "Mission + boat state. One request, four targets.",
          "geometry_bestof": "Adds a view of banks and rocks; code checks 3 plans.",
          "geometry_bestof_separate": "Same, but a faulted boat is re-planned on its own.",
          "potential": "Hand-written rules, re-aimed every step. No prompt."}
+
+# what each side actually does, in a few lines each (shown on the opening card and on the page)
+VIEW = ("Geometry view: code turns the map into facts for each boat: room to each bank, where the channel goes ahead, "
+        "rocks ahead, teammates nearby. No advice, nothing about the current.")
+CHECKER = ("Checker: code draws a straight line from each boat to its target and reports any that hits a bank or rock, "
+           "or any two boats that would collide. It never says how to fix them; the model revises, up to twice.")
+BEST3 = ("Best of 3: the model writes three separate plans; the one with the fewest reported faults is kept and revised.")
+DETAIL = {
+    "llm": ["Gets the mission, the chart of banks and rocks, and each boat's position, heading and damage.",
+            "One request returns four target points, carried out as they are. Nothing checks them."],
+    "problems": ["The naive planner plus a written list of how earlier missions failed, for example that boats "
+                 "starting close together crossed paths.",
+                 "Problems only, no remedies. Nothing checks the plan."],
+    "geometry_bestof": [VIEW, CHECKER, BEST3],
+    "geometry_bestof_separate": ["Geometry view, checker and best of 3 as on the left, with two changes.",
+                                 "The checker also flags boats that would pass within 0.05 of touching.",
+                                 "Repair: only the faulted boat is re-planned, with the others' targets held fixed, "
+                                 "up to six times per command."],
+    "potential": ["Classical rules, no language model: head up the middle in single file, and get pushed away from banks, "
+                  "rocks and other boats.", "It re-aims every 0.1 s; the LLM planners only every 2.5 s."],
+}
 
 CLIPS = [
     dict(name="baseline_vs_best", map=("stream", 11), planners=("llm", "geometry_bestof"),
@@ -112,8 +133,9 @@ def card(clip):
     y = write(draw, (60, y + 25), mission, 20, width=92)
     for side, planner in enumerate(clip["planners"]):
         x = 60 + side * 570
-        below = write(draw, (x, y + 40), NAMES[planner], 23, bold=True, width=38)
-        write(draw, (x, below + 10), SHORT[planner], 20, MUTED, width=44)
+        below = write(draw, (x, y + 30), NAMES[planner], 22, bold=True, width=40) + 8
+        for point in DETAIL[planner]:
+            below = write(draw, (x, below), point, 16, MUTED, width=56) + 9
     write(draw, (60, 650), "x = where the planner is sending a boat.   Red hull = broken.", 18, MUTED)
     return image
 
@@ -181,7 +203,8 @@ def page(stems):
         out.append("<h2>%s</h2><p><b>Tested:</b> %s</p><ul>%s</ul><img src='%s.gif'><p><b>%s</b></p><p>Map: %s, seed %d."
                    " <a href='%s.mp4'>Video</a></p>" % (
                        html.escape(clip["title"]), html.escape(clip["tested"]),
-                       "".join("<li><b>%s:</b> %s</li>" % (NAMES[p], SHORT[p]) for p in clip["planners"]),
+                       "".join("<li><b>%s</b><ul>%s</ul></li>" % (NAMES[p], "".join("<li>%s</li>" % html.escape(d) for d in DETAIL[p]))
+                               for p in clip["planners"]),
                        os.path.basename(stem), html.escape(clip["takeaway"]), *clip["map"], os.path.basename(stem)))
     out.append("<h2>Prompts</h2>" + "".join("<h3>%s</h3><pre>%s</pre>" % (t, html.escape(p)) for t, p in prompts))
     with open("demo/index.html", "w") as f:
