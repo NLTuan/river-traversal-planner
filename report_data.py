@@ -293,6 +293,8 @@ def draw_stream(ax, layout, seed_label):
     ax.axvspan(0.75, 1.0, color="#f6d9a8", alpha=0.8, zorder=1)
     ax.set_xlim(-1, 1), ax.set_ylim(-0.95, 0.95), ax.set_aspect("equal"), ax.grid(False)
     ax.set_xticks([]), ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(True)
     return s
 
 
@@ -319,7 +321,7 @@ def fig_trajectories(data, name="stream"):
             name_i = "vehicle_%d" % i
             if name_i in l["broken"]:
                 ax.plot(*T[min(l["broken"][name_i], len(T) - 1), i], "X", color=RED, ms=9, mec="white", mew=1, zorder=7)
-        ax.set_title("%s: %d of 4 boats in" % (title, l["metrics"]["arrived"]), fontsize=10, loc="left")
+        ax.set_title("%s: %d of 4 boats in" % (title, l["metrics"]["arrived"]), fontsize=10, loc="center")
     fig.tight_layout()
     save(fig, "fig_trajectories.png")
     return seed

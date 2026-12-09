@@ -5,11 +5,12 @@ Prints the numbers of the report's damage section and draws its two figures.  re
 A contact is a run of damaging steps of one boat, separated from the next by more than QUIET steps without damage.
 Its cause is whatever was nearest when it began.  It is "predictable" if the plan in force then had a checker fault
 naming that boat."""
-import glob, itertools, json
+import glob, json
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from matplotlib.patches import Circle
 import numpy as np
 
@@ -133,90 +134,141 @@ def draw_map(ax, stream):
         ax.add_patch(Circle((x, y), r, color=ROCK, zorder=4))
 
 
+def legend(fig, extra=()):
+    """ one key for both damage figures, so the panels need no text of their own """
+    handles = [Line2D([], [], color=MUTED, ls="--", lw=1.4, label="planned path (straight to the target)"),
+               Line2D([], [], color=MUTED, lw=2.6, label="path actually taken"),
+               Line2D([], [], color=MUTED, marker="*", ls="", ms=11, label="target"),
+               Line2D([], [], color=RED, marker="X", ls="", ms=11, mec="white", label="first damage"), *extra]
+    fig.legend(handles=handles, loc="lower center", ncol=min(len(handles), 4), frameon=False, fontsize=9)
+
+
+def draw_plan(ax, start, target, colour):
+    """ the straight line the controller steers along; it runs off the panel if the target is outside it """
+    ax.plot(*zip(start, target), color=colour, lw=1.5, ls="--", zorder=3)
+    ax.plot(*target, "*", color=colour, ms=13, mec=INK, mew=0.6, zorder=7)
+
+
 def fig_first_command(root="runs/final", seed=5):
-    fig, axes = plt.subplots(2, 1, figsize=(7.2, 6.4))
-    for ax, (planner, title) in zip(axes, [("llm", "Naive LLM"), ("geometry_bestof", "+ geometry + checker + best of 3")]):
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.3))
+    for ax, (planner, title) in zip(axes, [("llm", "Naive LLM"), ("geometry_bestof", "Best variant")]):
         log = read(root, "stream", planner, seed)
         draw_map(ax, Stream(log["layout"]))
         track, damage, targets = np.array(log["trajectory"]), np.array(log["damage"]), log["calls"][0]["targets"]
         for boat in range(4):
             name, colour = "vehicle_%d" % boat, COLOURS[boat]
             path = track[:EVERY + 1, boat]
-            ax.plot(path[:, 0], path[:, 1], color=colour, lw=2, zorder=5)
-            ax.plot(*path[0], "o", color=colour, ms=7, mec="white", zorder=6)
-            ax.annotate(str(boat), path[0], (-3, 7), textcoords="offset points", fontsize=8, color=colour)
+            ax.plot(path[:, 0], path[:, 1], color=colour, lw=2.6, zorder=5)
+            ax.plot(*path[0], "o", color=colour, ms=8, mec="white", zorder=6)
             if targets.get(name) is not None:
-                ax.plot(*targets[name], "*", color=colour, ms=13, mec=INK, mew=0.7, zorder=7)
-                ax.plot(*zip(path[0], targets[name]), color=colour, lw=1, ls=":", zorder=3)
+                draw_plan(ax, path[0], targets[name], colour)
             hit = np.where(np.diff(damage[:EVERY + 1, boat]) > 0.001)[0]
             if len(hit):
                 ax.plot(*track[hit[0] + 1, boat], "X", color=RED, ms=11, mec="white", mew=1, zorder=8)
         broke = sum(step <= EVERY for step in log["broken"].values())
-        ax.set_title("%s: %d boats broken by step 25 (2.5 s)" % (title, broke), fontsize=10, loc="left")
-        ax.set_xlim(-1.0, 0.25), ax.set_ylim(-0.6, 0.6), ax.set_aspect("equal"), ax.set_xticks([]), ax.set_yticks([])
-    fig.text(0.5, 0.005, "dots: start, stars and dotted lines: where the first command sent each boat, "
-             "solid: the first 25 steps, X: first damage", ha="center", fontsize=8, color=MUTED)
-    fig.tight_layout(rect=(0, 0.02, 1, 1))
+        ax.set_title("%s: %d of 4 boats broken after 2.5 s" % (title, broke), fontsize=11, loc="center")
+        ax.set_xlim(-1.0, 0.8), ax.set_ylim(-0.6, 0.6), ax.set_aspect("equal"), ax.set_xticks([]), ax.set_yticks([])
+    legend(fig)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig("report/figures/fig_first_command.png", dpi=170)
     plt.close(fig)
 
 
-# title, planner, which contacts qualify, how many qualifying ones to pass over
+def crossing(a, b, c, d):
+    """ do the segments a-b and c-d cross? """
+    side = lambda p, q, r: np.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+    return side(a, b, c) != side(a, b, d) and side(c, d, a) != side(c, d, b)
+
+
+def off_plan(log, e):
+    """ how far from its planned straight line the boat was when it was hit """
+    track, boat, call = np.array(log["trajectory"]), int(e["boat"][-1]), log["calls"][e["call"]]
+    start, end = track[call["step"], boat], np.array(call["targets"][e["boat"]])
+    along = end - start
+    t = np.clip(np.dot(track[e["step"], boat] - start, along) / max(np.dot(along, along), 1e-9), 0, 1)
+    return float(np.linalg.norm(start + t * along - track[e["step"], boat]))
+
+
+def rock_clearance(log, e):
+    """ how close the planned straight line passes to the centre of a rock """
+    call, boat = log["calls"][e["call"]], int(e["boat"][-1])
+    start = np.array(log["trajectory"][call["step"]][boat])
+    along = np.array(call["targets"][e["boat"]]) - start
+    rocks = np.array(Stream(log["layout"]).rocks)[:, :2]
+    t = np.clip((rocks - start) @ along / max(along @ along, 1e-9), 0, 1)
+    return float(np.linalg.norm(start + t[:, None] * along - rocks, axis=1).min())
+
+
+def partner(log, e):
+    """ the other boat nearest to the one that was hit """
+    frame, boat = np.array(log["trajectory"][e["step"]]), int(e["boat"][-1])
+    return min((j for j in range(4) if j != boat), key=lambda j: np.linalg.norm(frame[j] - frame[boat]))
+
+
+def plans_cross(log, e):
+    track, boat, other = np.array(log["trajectory"]), int(e["boat"][-1]), partner(log, e)
+    call = log["calls"][e["call"]]
+    ends = [call["targets"].get("vehicle_%d" % j) for j in (boat, other)]
+    return None not in ends and crossing(track[call["step"], boat], ends[0], track[call["step"], other], ends[1])
+
+
+# title, planner, which contacts qualify; of those, the one that shows it most plainly (largest score) is drawn
 CASES = [
-    ("A  naive LLM: lead slot given to the boat at the back", "llm",
-     lambda e: e["cause"] == "boat" and e["first_command"] and e["predicted"], 3),
-    ("B  naive LLM: long hop across a bend", "llm",
-     lambda e: e["cause"] == "bank" and e["first_command"] and e["predicted"], 6),
-    ("C  best variant: a rock the plan passes through", "geometry_bestof",
-     lambda e: e["cause"] == "rock" and e["predicted"] and e["call"] >= 1, 0),
-    ("D  best variant: clean plan, boat pushed into the bank", "geometry_bestof",
-     lambda e: e["cause"] == "bank" and not e["predicted"] and e["call"] >= 1, 2),
-    ("E  best variant: running into a teammate's wreck", "geometry_bestof",
-     lambda e: e["cause"] == "wreck" and e["call"] >= 1, 0),
-    ("F  best variant: faults left in the plan that was carried out", "geometry_bestof",
-     lambda e: e["cause"] == "boat" and e["first_command"] and e["predicted"], 1),
+    ("A. Two planned paths cross", "llm",
+     lambda log, e: e["cause"] == "boat" and e["first_command"] and plans_cross(log, e),
+     lambda log, e: e["step"]),
+    ("B. The target is beyond a bend", "llm",
+     lambda log, e: e["cause"] == "bank" and e["first_command"] and e["predicted"],
+     off_plan),
+    ("C. The planned path goes through a rock", "geometry_bestof",
+     lambda log, e: e["cause"] == "rock" and e["predicted"],
+     lambda log, e: -rock_clearance(log, e)),
+    ("D. The plan is clear, but the boat drifts", "geometry_bestof",
+     lambda log, e: e["cause"] == "bank" and not e["predicted"],
+     off_plan),
 ]
+HIT, OTHER = "#257de0", "#f47230"
+
+
+def pick_cases(root="runs/final"):
+    runs = {planner: load(root, "stream", planner) for planner in PLANNERS}
+    for title, planner, wanted, score in CASES:
+        matches = [(log, e) for _, _, log, found in runs[planner] for e in found
+                   if e["call"] is not None and log["calls"][e["call"]]["targets"].get(e["boat"]) is not None
+                   and wanted(log, e)]
+        yield title, planner, *max(matches, key=lambda m: score(*m))
 
 
 def fig_cases(root="runs/final"):
-    runs = {planner: load(root, "stream", planner) for planner in PLANNERS}
-    fig, axes = plt.subplots(2, 3, figsize=(13.5, 8.2))
-    for ax, (title, planner, wanted, skip) in zip(axes.ravel(), CASES):
-        matches = ((seed, log, e) for seed, _, log, found in runs[planner] for e in found
-                   if e["call"] is not None and wanted(e))
-        seed, log, e = next(itertools.islice(matches, skip, None))
-        call = log["calls"][e["call"]]
-        track, boat = np.array(log["trajectory"]), int(e["boat"][-1])
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+    for ax, (title, planner, log, e) in zip(axes.ravel(), pick_cases(root)):
+        call, track, boat = log["calls"][e["call"]], np.array(log["trajectory"]), int(e["boat"][-1])
+        first, last = call["step"], e["step"]
         draw_map(ax, Stream(log["layout"]))
+        involved = [(boat, HIT)] + ([(partner(log, e), OTHER)] if e["cause"] == "boat" else [])
         for j in range(4):
-            name, colour = "vehicle_%d" % j, COLOURS[j]
-            first, last = call["step"], min(e["step"] + 2, len(track) - 1)
-            ax.plot(track[first:last + 1, j, 0], track[first:last + 1, j, 1], color=colour, lw=2.2, zorder=5,
-                    alpha=1 if j == boat else 0.75)
-            ax.plot(*track[first, j], "o", color=colour, ms=7, mec="white", zorder=6)
-            ax.annotate(str(j), track[first, j], (4, 5), textcoords="offset points", fontsize=8, color=colour)
-            target = call["targets"].get(name)
+            if j not in [i for i, _ in involved]:
+                ax.add_patch(Circle(track[last, j], VEHICLE_SIZE, color="#b5b5b5", zorder=4))
+        for j, colour in involved:
+            ax.plot(track[first:last + 1, j, 0], track[first:last + 1, j, 1], color=colour, lw=2.8, zorder=6)
+            ax.add_patch(Circle(track[first, j], VEHICLE_SIZE, fill=False, ec=colour, lw=1.5, zorder=5))
+            ax.add_patch(Circle(track[last, j], VEHICLE_SIZE, color=colour, alpha=0.45, zorder=5))
+            target = call["targets"].get("vehicle_%d" % j)
             if target is not None:
-                ax.plot(*zip(track[first, j], target), color=colour, lw=1, ls=":", zorder=3)
-                ax.plot(*target, "*", color=colour, ms=11, mec=INK, mew=0.6, zorder=7)
-            if log["broken"].get(name, 10**9) <= first:
-                ax.plot(*track[first, j], "s", color="#999999", ms=9, mec=INK, zorder=6)
-        centre = track[e["step"], boat]
-        ax.plot(*centre, "X", color=RED, ms=13, mec="white", mew=1.1, zorder=9)
-        ax.set_xlim(centre[0] - 0.42, centre[0] + 0.42), ax.set_ylim(centre[1] - 0.34, centre[1] + 0.34)
+                draw_plan(ax, track[first, j], target, colour)
+        ax.plot(*track[last, boat], "X", color=RED, ms=14, mec="white", mew=1.2, zorder=9)
+        # show the whole plan: where the boats started, where they were sent and where the contact was
+        seen = [track[t, j] for j, _ in involved for t in (first, last)]
+        seen += [call["targets"]["vehicle_%d" % j] for j, _ in involved if call["targets"].get("vehicle_%d" % j)]
+        low, high = np.min(seen, axis=0) - 0.12, np.max(seen, axis=0) + 0.12
+        centre, width = (low + high) / 2, max(high[0] - low[0], (high[1] - low[1]) * 4 / 3, 0.8)
+        ax.set_xlim(centre[0] - width / 2, centre[0] + width / 2)
+        ax.set_ylim(centre[1] - width * 3 / 8, centre[1] + width * 3 / 8)
         ax.set_aspect("equal"), ax.set_xticks([]), ax.set_yticks([])
-        mine = [f for f in check(call["state"], call["targets"]) if e["boat"] in f]
-        said = mine[0][:62] + ("..." if len(mine[0]) > 62 else "") if mine else "nothing about this boat"
-        number = sum("targets" in c for c in log["calls"][:e["call"]])
-        note = "dev map, %s seed %d, command %d (step %d), contact at step %d\n%s hit: %s\nchecker on this plan: %s" % (
-            {"llm": "naive LLM", "geometry_bestof": "geometry+best of 3"}[planner], seed, number, call["step"],
-            e["step"], e["boat"], e["cause"], said)
-        ax.set_title(title, fontsize=9.5, loc="left", color=INK)
-        ax.text(0.01, 0.01, note, transform=ax.transAxes, fontsize=6.8, va="bottom", color="#333333",
-                bbox=dict(fc="white", ec="none", alpha=0.85, pad=2))
-    fig.text(0.5, 0.005, "dots: boats at the command, stars and dotted lines: targets, solid: paths until the contact, "
-             "X: where the damaging contact happened, grey square: a wreck", ha="center", fontsize=8.5, color=MUTED)
-    fig.tight_layout(rect=(0, 0.02, 1, 1))
+        ax.set_title(title, fontsize=11, loc="center", color=INK)
+    legend(fig, [Line2D([], [], color=HIT, marker="o", ls="", ms=9, label="boat that was hit"),
+                 Line2D([], [], color=OTHER, marker="o", ls="", ms=9, label="boat it met")])
+    fig.tight_layout(rect=(0, 0.07, 1, 1), h_pad=2.5)
     fig.savefig("report/figures/fig_damage_cases.png", dpi=150)
     plt.close(fig)
 
@@ -227,3 +279,5 @@ if __name__ == "__main__":
             print(variant, planner, {k: [int(x) for x in v] if k == "SinceBins" else round(float(v), 2)
                                      for k, v in summarise(load("runs/final", variant, planner)).items()})
     fig_first_command(), fig_cases()
+    for title, planner, log, e in pick_cases():
+        print(title, "|", planner, "seed", log["seed"], "trial", log["trial"], e["boat"], e["cause"], "step", e["step"], "predicted", e["predicted"])

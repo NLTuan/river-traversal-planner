@@ -445,13 +445,14 @@ A fault-free plan exists: ``everyone steps 0.1 forward from where it is'' had no
 \subsection{When and why damage happens}\label{sec:anatomy}
 We split each run into contact episodes (damaging contacts separated by more than three quiet steps) and attributed each to what was
 nearest at the time: another boat, a teammate's wreck, a bank or a rock.
-Figure~\ref{fig:first} shows the commonest pattern and Figure~\ref{fig:cases} six individual cases.
+Figure~\ref{fig:first} shows the commonest pattern and Figure~\ref{fig:cases} four individual cases.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.7\textwidth]{fig_first_command.png}
-\caption{The first command on one development map (seed 5). Naive LLM (top) and best variant (bottom): dots are starts, stars and dotted
-lines are the targets sent, solid lines are the first 25 steps, crosses are first damage.}\label{fig:first}
+\includegraphics[width=\textwidth]{fig_first_command.png}
+\caption{The first 2.5\,s on one development map (seed 5), naive LLM (left) and best variant (right). Dots are the starts, dashed lines
+go to the targets sent, solid lines are what the boats did and crosses are first damage. The naive plan sends boats far past a bend, and all
+four hit something; the best variant asks for short hops.}\label{fig:first}
 \end{figure}
 
 \begin{itemize}\setlength{\itemsep}{1pt}
@@ -469,14 +470,15 @@ lines are the targets sent, solid lines are the first 25 steps, crosses are firs
   \anatNaiveTestBreakIfHit\,\% to \anatBestTestBreakIfHit\,\%.
 \item \textbf{What remains.} \anatBestDevUnpredicted\,\% (development) and \anatBestTestUnpredicted\,\% (held out) of the best variant's contacts
   are not predicted by any fault in its plan. They come from drift and dynamics (crosscurrent, boats overshooting), for example case D,
-  where a clean plan still pushes a boat into the bank. Case F shows the other residue: faults still present in the plan that was carried out.
+  where a clean plan still ends with the boat on the bank.
 \end{itemize}
 
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_damage_cases.png}
-\caption{Six damage cases. A and B: the naive LLM gives the lead slot to the boat at the back, and sends a boat across a bend. C--F: the
-best variant, with a rock the plan passes through, an unpredicted push into the bank, a wreck, and a plan that kept faults.}\label{fig:cases}
+\caption{Four ways damage happens, from development maps. Hollow circles are where boats started the command, filled circles where they
+were at the contact; grey discs are other boats and brown discs rocks. A and B are the naive LLM, C and D the best variant. In D the checker
+found no fault with this boat's plan, yet the boat ended up on the bank.}\label{fig:cases}
 \end{figure}
 
 Of the measures tried, the geometry view and checker with best of 3 and the boat-avoidance repair attack exactly these causes. The first
