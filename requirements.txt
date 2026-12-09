@@ -1,3 +1,5 @@
-mpe2
-dspy
-matplotlib
+mpe2==1.2.0
+pettingzoo==1.27.0
+dspy==3.5.0
+matplotlib==3.11.2
+pygame-ce==2.5.8

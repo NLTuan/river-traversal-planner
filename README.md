@@ -37,6 +37,9 @@ uv run python viz.py runs/*.json
 uv run python view.py runs/stream_qwen4-35b-a3b-q4_K_M_trial0_seed0.json     # replay; add --gif out.gif to save
 ```
 
+`requirements.txt` pins the versions used for the report (Python 3.12 or newer); cached replies replay with them.
+`uv run python demo.py` rebuilds the presentation clips from `runs/final` (needs `ffmpeg`; no model).
+
 `FLEET_MODEL`, `FLEET_API_BASE` and `FLEET_API_KEY` select another model.  LLM responses are cached in `cache/`, so
 repeating a run with the same trial number replays it.  Replies are requested as JSON.
 
