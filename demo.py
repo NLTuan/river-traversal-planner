@@ -16,7 +16,7 @@ from view import SIZE, StreamView
 # the naive planner's instruction, as in fleet/planning/baselines.py
 NAIVE = "Give each vehicle the point it should head for next in order to accomplish the mission."
 WIDTH, HEIGHT, PANEL = 1200, 700, (600, 450)
-FPS, STRIDE, CARD_SECONDS, END_SECONDS = 15, 3, 11, 3
+FPS, STRIDE, CARD_SECONDS, END_SECONDS = 11.25, 3, 11, 3      # 11.25 frames/s: boats move at 3.4x real time
 FONTS = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
 BG, INK, MUTED, GOOD, BAD = (17, 24, 33), (240, 244, 248), (160, 172, 186), (96, 211, 130), (255, 110, 100)
 
@@ -177,13 +177,13 @@ def render(clip, stem):
                               "%dx%d" % (WIDTH, HEIGHT), "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt",
                               "yuv420p", "-crf", "23", stem + ".mp4"], stdin=subprocess.PIPE)
     put = lambda image, times=1: [video.stdin.write(image.tobytes()) for _ in range(times)]
-    put(card(clip), CARD_SECONDS * FPS)
+    put(card(clip), round(CARD_SECONDS * FPS))
     end = max(p.last for p in panels)
     for step in list(range(0, end, STRIDE)) + [end]:
         for p in panels:
             p.advance(step)
         put(frame(clip, panels, False))
-    put(frame(clip, panels, True), END_SECONDS * FPS)
+    put(frame(clip, panels, True), round(END_SECONDS * FPS))
     video.stdin.close()
     if video.wait():
         raise RuntimeError("ffmpeg failed on " + stem)
