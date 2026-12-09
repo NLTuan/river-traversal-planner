@@ -10,6 +10,11 @@
 \usetikzlibrary{arrows.meta,fit,backgrounds}
 \usepackage{listings}
 \usepackage{caption}
+\usepackage[section]{placeins}            % figures and tables stay within their section
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
 
 % numbers computed by report_data.py (macros such as \firstFaultNaiveDev)
@@ -124,7 +129,7 @@ crosscurrent & 0.04--0.14 & 0.06--0.15\\\bottomrule
 \end{center}
 Nothing in the LLM-side method was developed on \texttt{stream\_test}; its seeds were first used in the final evaluation.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_current.png}
 \caption{One map of each recipe (seed 3), with the water current drawn as arrows coloured by speed. Boats start at the
@@ -175,7 +180,7 @@ Everything below changes what the \emph{LLM} is given or how its output is handl
 The model, the controller, the 25-step command interval and the mission are not changed.
 Figure~\ref{fig:arch} shows the full system.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[
   box/.style={draw, rounded corners=3pt, align=center, fill=white, minimum height=1.0cm, font=\small, inner sep=4pt},
@@ -277,7 +282,7 @@ We ran fourteen variants and did not correct for multiple comparisons.
 \subsection{Headline}
 Figure~\ref{fig:main} and Tables~\ref{tab:dev} and~\ref{tab:test} give the results.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_main.png}
 \caption{Boats in the harbour (of 4): mean over 25 maps with 95\,\% interval. Blue is the naive baseline, orange the best LLM
@@ -292,14 +297,14 @@ variant, grey the hand-coded planners.}\label{fig:main}
 \item \textbf{Hand-coded planners:} the potential field gets $3.88\pm0.13$ and $2.84\pm0.67$, the route follower $3.52$ and $2.40$.
 \end{itemize}
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering\footnotesize
 \resizebox{\textwidth}{!}{\input{tables/main_stream}}
 \caption{Development maps (\texttt{stream}), 25 maps, 2 trials for LLM planners. Boats in: mean $\pm$ 95\,\% interval over maps.
 Broken: boats broken per run. Hits are contact events per run. Arrival step is the mean step at which boats that arrived
 did so.}\label{tab:dev}
 \end{table}
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering\footnotesize
 \resizebox{\textwidth}{!}{\input{tables/main_stream_test}}
 \caption{Held-out maps (\texttt{stream\_test}), same protocol. The naive baseline gets no boat in at all, so it has no arrival
@@ -309,12 +314,12 @@ step.}\label{tab:test}
 \subsection{Ablation}
 Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the baseline on the same maps.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_paired.png}
 \caption{Change in boats in against the naive LLM, paired by map, with 95\,\% intervals. Orange intervals exclude zero.}\label{fig:paired}
 \end{figure}
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering\footnotesize
 \input{tables/paired}
 \caption{Paired difference in boats in against the naive baseline; ``better'' and ``worse'' count maps.}\label{tab:paired}
@@ -343,7 +348,7 @@ Figure~\ref{fig:paired} and Table~\ref{tab:paired} compare each variant with the
 \end{itemize}
 
 \subsection{Cost}
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_cost.png}
 \caption{Boats in against LLM requests per run. The best variant uses about nine to eleven times the baseline's requests.}\label{fig:cost}
@@ -365,7 +370,7 @@ at 2.5-second intervals, an LLM with a geometry view and a checker is roughly as
 The route follower is an exception: it commands at the LLM's rate and still gets $3.52$ and $2.40$, because it also reads the
 current and uses a fixed route written for this world.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_rate.png}
 \caption{Potential field with the interval between its commands varied (25 maps per point, 95\,\% intervals).
@@ -380,7 +385,7 @@ The improvements raise the number of boats that arrive, not the quality of the f
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Failure analysis}\label{sec:failures}
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=0.62\textwidth]{fig_trajectories.png}
 \caption{One development map (seed \trajectorySeed), trial 0. Coloured lines are the four boats' paths, dots are starts, crosses
@@ -394,7 +399,7 @@ maps and \brokenNaiveDevTwo\,\% by step 50 (held out: \brokenNaiveTestOne\,\% an
 The best variant loses \brokenBestDevOne\,\% and \brokenBestDevTwo\,\% (held out \brokenBestTestOne\,\% and \brokenBestTestTwo\,\%), and the potential field
 essentially none.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_survival.png}
 \caption{Share of boats broken as the run proceeds; the dotted line marks the first command interval.}\label{fig:survival}
@@ -421,7 +426,7 @@ Boat-on-boat contact accounts for 54--60\,\% of the damage of the baseline and t
 44--52\,\% of the best variant's.
 The potential field's few losses are mostly on rocks.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_causes.png}
 \caption{Share of damage by what the boat hit (attributed to the nearest bank, rock or boat when damage was taken).}\label{fig:causes}
@@ -442,7 +447,7 @@ We split each run into contact episodes (damaging contacts separated by more tha
 nearest at the time: another boat, a teammate's wreck, a bank or a rock.
 Figure~\ref{fig:first} shows the commonest pattern and Figure~\ref{fig:cases} six individual cases.
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=0.7\textwidth]{fig_first_command.png}
 \caption{The first command on one development map (seed 5). Naive LLM (top) and best variant (bottom): dots are starts, stars and dotted
@@ -467,7 +472,7 @@ lines are the targets sent, solid lines are the first 25 steps, crosses are firs
   where a clean plan still pushes a boat into the bank. Case F shows the other residue: faults still present in the plan that was carried out.
 \end{itemize}
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{fig_damage_cases.png}
 \caption{Six damage cases. A and B: the naive LLM gives the lead slot to the boat at the back, and sends a boat across a bend. C--F: the
@@ -545,14 +550,14 @@ variants stand out from the baseline, but the differences between those variants
   the least faulted attempt.
 \end{itemize}
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering\footnotesize
 \input{tables/pilot}
 \caption{Development pilots (one trial; maps 100--119, some variants only 100--109). Boats in is the mean per run; the
 baseline column is the baseline on the same maps. The prompt wording of these variants changed between pilots, so compare within
 the table only.}\label{tab:pilot}
 \end{table}
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering\footnotesize
 \input{tables/pilot_rate}
 \caption{Replanning every 10 steps instead of every 25, same maps.}\label{tab:rate10}
