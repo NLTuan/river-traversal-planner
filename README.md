@@ -20,6 +20,7 @@ Library code lives in the `fleet/` package; the scripts in the top directory are
 | `evaluate.py` | runs planners over the same maps and writes the result tables |
 | `rate_sweep.py` | runs the hand-coded planners at several command rates |
 | `report_data.py` | writes every figure and table of the report from the run logs |
+| `damage_analysis.py` | when and why boats are damaged: the damage section's numbers and figures (called by `report_data.py`) |
 | `plots.py`, `viz.py` | quick charts and plots from run logs |
 | `view.py` | stream display for live runs, replays and GIFs |
 

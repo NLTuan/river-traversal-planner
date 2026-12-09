@@ -14,6 +14,7 @@ import numpy as np
 
 from fleet.world.stream import Stream, make_stream
 from fleet.world.fleet_world import VEHICLE_SIZE
+import damage_analysis
 from fleet.planning.checker import check
 
 # categorical slots in fixed order (validated default palette), plus a neutral for the hand-coded planners
@@ -501,6 +502,8 @@ if __name__ == "__main__":
     extra.update(command_numbers(data))
     free, total = forward_plans(data)
     extra["forwardFree"], extra["forwardTotal"] = free, total
+    extra.update(damage_analysis.macros(args.runs))
+    damage_analysis.fig_first_command(args.runs), damage_analysis.fig_cases(args.runs)
     pilot_tables()
     write_macros(extra)
     print(extra)

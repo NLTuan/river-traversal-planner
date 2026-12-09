@@ -464,16 +464,21 @@ lines are the targets sent, solid lines are the first 25 steps, crosses are firs
 \end{figure}
 
 \begin{itemize}\setlength{\itemsep}{1pt}
-\item \textbf{When: at the very first command.} 48\,\% (development) and 59\,\% (held out) of the baseline's contact episodes, and 58--70\,\% of
-  its damage, happen within the first 25 steps. Contacts peak 5--14 steps after any command, that is, when a long hop is being carried out.
-\item \textbf{Why: the plan was wrong and the chart said so.} For the baseline 96\,\% of contacts were predictable, meaning the plan in force
-  had a checker fault naming the boat that was hit. Boats and teammates' wrecks account for 53--58\,\% of contact episodes; banks for about 37\,\% of damage.
-\item \textbf{What the best variant changes.} Contacts per 100 boat-steps (which corrects for boats having stopped) fall from 2.94 to 1.46 on
-  development maps and from 3.47 to 1.70 on held-out maps. A contact also becomes less likely to break the boat: 91\,\% to 62\,\% and
-  98\,\% to 83\,\%.
-\item \textbf{What remains.} 28--37\,\% of the best variant's contacts are not predicted by any fault in its plan. They come from
-  drift and dynamics (current crosswind, boats overshooting), for example case D, where a clean plan still pushes a boat into the bank.
-  Case F shows the other residue: faults still present in the plan that was carried out.
+\item \textbf{When: at the very first command.} \anatNaiveDevFirstContacts\,\% (development) and \anatNaiveTestFirstContacts\,\% (held out) of
+  the baseline's contact episodes happen under the first command, that is, within the first 25 steps, and so do
+  \anatNaiveDevFirstDamage\,\% and \anatNaiveTestFirstDamage\,\% of its damage. Contacts peak 5--14 steps after any command, while a long hop is
+  being carried out.
+\item \textbf{Why: the plan was wrong and the chart said so.} For the baseline \anatNaiveDevPredicted\,\% and \anatNaiveTestPredicted\,\% of contacts
+  were predictable, meaning the plan in force had a checker fault naming the boat that was hit. Boats and teammates' wrecks account for
+  \anatNaiveDevBoatWreck\,\% and \anatNaiveTestBoatWreck\,\% of contact episodes; banks for 35\,\% and 44\,\% of damage
+  (Figure~\ref{fig:causes}).
+\item \textbf{What the best variant changes.} Contacts per 100 boat-steps (which corrects for boats having stopped) fall from
+  \anatNaiveDevRate{} to \anatBestDevRate{} on development maps and from \anatNaiveTestRate{} to \anatBestTestRate{} on held-out maps. A boat
+  that has been hit is also less likely to end up broken: \anatNaiveDevBreakIfHit\,\% to \anatBestDevBreakIfHit\,\% and
+  \anatNaiveTestBreakIfHit\,\% to \anatBestTestBreakIfHit\,\%.
+\item \textbf{What remains.} \anatBestDevUnpredicted\,\% (development) and \anatBestTestUnpredicted\,\% (held out) of the best variant's contacts
+  are not predicted by any fault in its plan. They come from drift and dynamics (crosscurrent, boats overshooting), for example case D,
+  where a clean plan still pushes a boat into the bank. Case F shows the other residue: faults still present in the plan that was carried out.
 \end{itemize}
 
 \begin{figure}[t]
@@ -603,7 +608,7 @@ used for what changes slowly; we did not build it here because we held the contr
 Keeping boats apart removed about a third of boat-on-boat hits without raising boats in, because bank and rock contact then dominates.
 The natural follow-up is to extend the same targeted repair to walls and rocks: re-plan only the boat the checker names, with a clearance
 margin from the banks as well as from teammates, and measure whether the boats saved from each other now reach the harbour.
-A second direction is the 28--37\,\% of the best variant's contacts that no fault in the plan predicted (drift and the current): a
+A second direction is the \anatBestDevUnpredicted--\anatBestTestUnpredicted\,\% of the best variant's contacts that no fault in the plan predicted (drift and the current): a
 short probe phase did not help (Section~\ref{sec:negative}), so a better way to let the model anticipate the current, for example from the
 boats' own observed drift rather than a reading, is open.
 Finally, the pilot-selected variants did not all hold up on fresh maps, so any new variant should be chosen on development maps and
