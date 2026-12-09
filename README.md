@@ -22,6 +22,7 @@ Library code lives in the `fleet/` package; the scripts in the top directory are
 | `report_data.py` | writes every figure and table of the report from the run logs |
 | `damage_analysis.py` | when and why boats are damaged: the damage section's numbers and figures (called by `report_data.py`) |
 | `plots.py`, `viz.py` | quick charts and plots from run logs |
+| `demo.py` | captioned side-by-side videos and GIFs of logged runs, for presentations -> `demo/` |
 | `view.py` | stream display for live runs, replays and GIFs |
 
 ## Install and run
