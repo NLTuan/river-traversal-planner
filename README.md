@@ -4,6 +4,8 @@ Four paddle boats travel in single file up a winding stream to a harbour.  The g
 hard collisions and scraping damage a boat, and a broken boat stays in the stream as a wreck.  An LLM picks a
 target point for each boat, a simple controller drives the boats there, and MPE2 holds the world.
 
+The report is in [`report/report.pdf`](report/report.pdf).
+
 ## Demos
 
 The clips with their full explanations and prompts are also on one page with play and pause controls, followed by
