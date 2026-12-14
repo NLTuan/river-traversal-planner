@@ -1,4 +1,4 @@
-"""When and why boats get damaged, from the final-evaluation logs:  python damage_analysis.py
+"""When and why boats get damaged, from the final-evaluation logs:  python -m analysis.damage_analysis
 
 Prints the numbers of the report's damage section and draws its two figures.  report_data.py calls this too.
 

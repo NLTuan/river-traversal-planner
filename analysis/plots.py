@@ -1,4 +1,4 @@
-"""Result plots from run logs:  python plots.py RUNS_DIR [--out figures]
+"""Result plots from run logs:  python -m analysis.plots RUNS_DIR [--out figures]
 
 RUNS_DIR holds <map set>/<planner>/*.json as written by evaluate.py.  One figure per measure, one panel per map set,
 bars are the mean over maps (trials averaged) with a 95% interval."""

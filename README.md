@@ -42,7 +42,8 @@ against 0.66.  Much of the gap is that the LLM commands every 2.5 s, not every s
 
 ## Code layout
 
-Library code lives in the `fleet/` package; the scripts in the top directory are the entry points.
+`run.py` and `evaluate.py` are the entry points.  Library code is in `fleet/`; scripts that turn run logs into the
+report and the demo clips are in `analysis/`.
 
 | Path | Role |
 |---|---|
@@ -56,12 +57,12 @@ Library code lives in the `fleet/` package; the scripts in the top directory are
 | `fleet/planning/checker.py` | finds colliding or blocked paths in proposed targets, for the model to fix |
 | `run.py` | the loop, model settings, variant names (`VARIANT_PARTS`) and run logging |
 | `evaluate.py` | runs planners over the same maps and writes the result tables |
-| `rate_sweep.py` | runs the hand-coded planners at several command rates |
-| `report_data.py` | writes every figure and table of the report from the run logs |
-| `damage_analysis.py` | when and why boats are damaged: the damage section's numbers and figures (called by `report_data.py`) |
-| `plots.py`, `viz.py` | quick charts and plots from run logs |
-| `demo.py` | captioned side-by-side videos and GIFs of logged runs, for presentations -> `demo/` |
-| `view.py` | stream display for live runs, replays and GIFs |
+| `analysis/rate_sweep.py` | runs the hand-coded planners at several command rates |
+| `analysis/report_data.py` | writes every figure and table of the report from the run logs |
+| `analysis/damage_analysis.py` | when and why boats are damaged: the damage section's numbers and figures (called by `report_data.py`) |
+| `analysis/plots.py`, `fleet/viz.py` | quick charts and plots from run logs |
+| `analysis/demo.py` | captioned side-by-side videos and GIFs of logged runs, for presentations -> `demo/` |
+| `fleet/view.py` | stream display for live runs, replays and GIFs |
 
 ## Install and run
 
@@ -71,12 +72,12 @@ ollama pull qwen4:35b-a3b-q4_K_M     # needs Ollama 0.40.21 or newer
 uv run python run.py stream --seed 0                           # LLM baseline; add --headless for no window
 uv run python run.py stream --seed 0 --planner potential       # formation + potential field, no LLM
 uv run python evaluate.py                                      # all baselines, both variants
-uv run python viz.py runs/*.json
-uv run python view.py runs/stream_qwen4-35b-a3b-q4_K_M_trial0_seed0.json     # replay; add --gif out.gif to save
+uv run python -m fleet.viz runs/*.json
+uv run python -m fleet.view runs/stream_qwen4-35b-a3b-q4_K_M_trial0_seed0.json     # replay; add --gif out.gif to save
 ```
 
 `requirements.txt` pins the versions used for the report (Python 3.12 or newer); cached replies replay with them.
-`uv run python demo.py` rebuilds the presentation clips from `runs/final` (needs `ffmpeg`; no model).
+`uv run python -m analysis.demo` rebuilds the presentation clips from `runs/final` (needs `ffmpeg`; no model).
 
 `FLEET_MODEL`, `FLEET_API_BASE` and `FLEET_API_KEY` select another model.  LLM responses are cached in `cache/`, so
 repeating a run with the same trial number replays it.  Replies are requested as JSON.
@@ -163,8 +164,8 @@ uv run python evaluate.py --variants stream stream_test --planners llm geometry_
 # ... likewise for the other planners listed above
 # development pilots
 uv run python evaluate.py --variants stream --planners llm geometry_bestof_formation geometry_sequential --first-seed 100 --seeds 20 --trials 1 --out runs/pilot2
-uv run python rate_sweep.py                  # hand-coded planners at several command rates -> runs/rate_sweep.csv
-uv run python report_data.py                 # all figures and tables -> report/figures, report/tables
+uv run python -m analysis.rate_sweep                  # hand-coded planners at several command rates -> runs/rate_sweep.csv
+uv run python -m analysis.report_data                 # all figures and tables -> report/figures, report/tables
 ```
 
 `report/main.tex` includes those figures and tables; upload `report/` to Overleaf to build it.

@@ -1,4 +1,4 @@
-"""Plots logged runs.  Usage:  python viz.py runs/*.json   (writes a .png next to each log)"""
+"""Plots logged runs.  Usage:  python -m fleet.viz runs/*.json   (writes a .png next to each log)"""
 import json
 import sys
 from pathlib import Path

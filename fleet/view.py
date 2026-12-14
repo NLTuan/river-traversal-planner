@@ -3,8 +3,8 @@
 Banks and rocks are drawn exactly where they collide and every hull fits inside the boat radius.
 Oars reach outside that radius and are not solid.
 
-Replay a logged run:   python view.py runs/stream_qwen3.6-35b-a3b_trial0_seed0.json
-Save it as a GIF:      python view.py runs/stream_qwen3.6-35b-a3b_trial0_seed0.json --gif stream.gif
+Replay a logged run:   python -m fleet.view runs/stream_qwen3.6-35b-a3b_trial0_seed0.json
+Save it as a GIF:      python -m fleet.view runs/stream_qwen3.6-35b-a3b_trial0_seed0.json --gif stream.gif
 """
 import argparse
 import json

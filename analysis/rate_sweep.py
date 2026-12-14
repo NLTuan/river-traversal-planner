@@ -1,4 +1,4 @@
-"""How often the hand-coded potential field is allowed to act, with no LLM:  python rate_sweep.py [--seeds 25]
+"""How often the hand-coded potential field is allowed to act, with no LLM:  python -m analysis.rate_sweep [--seeds 25]
 
 The LLM replans every 25 steps; the potential field normally acts every step.  This runs it at the LLM's rate and in
 between, on the same seeds, and writes runs/rate_sweep.csv."""

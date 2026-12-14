@@ -1,4 +1,4 @@
-"""Builds every figure and table of the report from the run logs:  python report_data.py [--runs runs/final]
+"""Builds every figure and table of the report from the run logs:  python -m analysis.report_data [--runs runs/final]
 
 Writes report/figures/*.png and report/tables/*.tex.  All numbers in the report come from here.
 Maps are the unit of analysis: the trials of one map are averaged first, then the mean and a 95% interval
@@ -14,7 +14,7 @@ import numpy as np
 
 from fleet.world.stream import Stream, make_stream
 from fleet.world.fleet_world import VEHICLE_SIZE
-import damage_analysis
+from analysis import damage_analysis
 from fleet.planning.checker import check
 
 # categorical slots in fixed order (validated default palette), plus a neutral for the hand-coded planners

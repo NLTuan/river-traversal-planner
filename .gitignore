@@ -21,3 +21,6 @@ submission/
 /*.pdf
 /*.gif
 /main_single.tex
+
+# Kept on this machine only
+local/

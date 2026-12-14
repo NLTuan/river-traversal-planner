@@ -664,8 +664,8 @@ uv venv && uv pip install -r requirements.txt     # needs Ollama >= 0.40.21 and:
 python run.py stream --seed 0 --planner geometry_bestof        # one mission, with the viewer (add --headless to skip it)
 python evaluate.py --variants stream stream_test --planners llm geometry_bestof \
        --seeds 25 --trials 2 --workers 2 --out runs/final    # resumable; LLM replies are cached in cache/
-python rate_sweep.py                                          # potential field at different command intervals
-python report_data.py                                         # every figure and table in this report
+python -m analysis.rate_sweep                                        # potential field at different command intervals
+python -m analysis.report_data                                       # every figure and table in this report
 \end{lstlisting}
 Planner names for \texttt{--planners}: \texttt{llm}, \texttt{facts}, \texttt{history}, \texttt{reasoning}, \texttt{predict},
 \texttt{problems}, \texttt{checker}, \texttt{problems\_checker}, \texttt{geometry}, \texttt{bestof}, \texttt{geometry\_checker},

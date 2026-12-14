@@ -1,4 +1,4 @@
-"""Side-by-side captioned replays of final-evaluation runs, for presenting the project:  python demo.py
+"""Side-by-side captioned replays of final-evaluation runs, for presenting the project:  python -m analysis.demo
 
 Writes demo/NN_name.mp4 and .gif for each clip, demo/all.mp4 (the clips in a row) and demo/index.html (clips with the
 full prompts).  Everything is replayed from the logs in runs/final, so no model is needed.  Needs ffmpeg."""
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from fleet.planning.checker import check
 from fleet.planning.method import PROBLEMS, REVISE, TASK
-from view import SIZE, StreamView
+from fleet.view import SIZE, StreamView
 
 # the naive planner's instruction, as in fleet/planning/baselines.py
 NAIVE = "Give each vehicle the point it should head for next in order to accomplish the mission."

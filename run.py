@@ -4,7 +4,7 @@ Usage:  python run.py [variant] [--seed N] [--trial N] [--planner NAME] [--headl
 
 The seed fixes the stream; the trial selects an independent set of cached LLM responses.
 The model is set with FLEET_MODEL and FLEET_API_BASE (default: qwen4:35b-a3b-q4_K_M on local Ollama).
-Each run is logged to runs/<variant>_<model>_trial<N>_seed<N>.json; plot it with viz.py.
+Each run is logged to runs/<variant>_<model>_trial<N>_seed<N>.json; plot it with python -m fleet.viz.
 """
 import argparse
 import json
@@ -90,7 +90,7 @@ def run(variant, planner, seed=0, headless=False, replan_every=None):
     world, scenario = env.unwrapped.world, env.unwrapped.scenario
     view = None
     if not headless:
-        from view import StreamView
+        from fleet.view import StreamView
         view = StreamView(world.stream.layout)
     step, targets, gave_up = 0, {}, False
     log = {"variant": variant, "seed": seed, "layout": world.stream.layout, "calls": [], "trajectory": [],
