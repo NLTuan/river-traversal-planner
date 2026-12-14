@@ -4,6 +4,44 @@ Four paddle boats travel in single file up a winding stream to a harbour.  The g
 hard collisions and scraping damage a boat, and a broken boat stays in the stream as a wreck.  An LLM picks a
 target point for each boat, a simple controller drives the boats there, and MPE2 holds the world.
 
+## Demos
+
+Recorded runs replayed side by side at about 3.4x real time, with the same model (Qwen4 `35b-a3b-q4_K_M`) in every LLM
+panel.  Each clip is an example picked to show one point; the averages are over 25 maps.  "Best" below means
+geometry view + checker + best of 3.
+
+### 1. Naive prompt vs. checked plans
+Does handing geometry to code help the same small model?  Here all four boats arrive, against none.
+On average: 1.64 vs 0.32 boats.
+
+![Naive LLM planner next to the best variant](docs/media/01_baseline_vs_best.gif)
+
+### 2. Telling the model about its failures is not enough
+Is a written warning enough, or does the plan need to be checked?  The warning did not stop the crashes.
+On average: 0.44 vs 1.64 boats.
+
+![Warning about known problems next to the best variant](docs/media/02_words_do_not_help.gif)
+
+### 3. Keeping boats apart
+Can re-planning one boat at a time stop boats hitting each other?  This is a good case: over 25 maps there are
+fewer boat-on-boat hits, but the number of boats arriving is statistically tied.
+
+![Best variant next to the keep-apart variant](docs/media/03_keep_boats_apart.gif)
+
+### 4. A held-out map
+Sharper bends and stronger current than the method was developed on.  It carries over here, but on average only
+0.66 of 4 boats arrive on held-out maps.
+
+![Naive and best planners on a held-out map](docs/media/04_held_out_success.gif)
+
+### 5. Failure: simple hand-written rules do better
+The best LLM variant loses every boat.  A potential-field controller, with no LLM, averages 2.84 boats on held-out maps
+against 0.66.  Much of the gap is that the LLM commands every 2.5 s, not every step.
+
+![Best LLM variant next to the potential field controller](docs/media/05_failure.gif)
+
+## Code layout
+
 Library code lives in the `fleet/` package; the scripts in the top directory are the entry points.
 
 | Path | Role |
