@@ -1,10 +1,10 @@
 [project]
-name = "llm-fleet-starter"
+name = "river-traversal-planner"
 version = "0.1.0"
 description = "LLM-guided multi-vehicle missions in a simulated stream (COMP 598)"
 readme = "README.md"
 authors = [
-    { name = "NLTuan", email = "lthnguyen27@gmail.com" }
+    { name = "NLTuan" }
 ]
 requires-python = ">=3.12"
 dependencies = [

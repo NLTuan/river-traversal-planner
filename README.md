@@ -1,4 +1,4 @@
-# LLM fleet: up the stream
+# River traversal planner: an LLM fleet going up a stream
 
 Four paddle boats travel in single file up a winding stream to a harbour.  The goal is to get as many boats in as possible:
 hard collisions and scraping damage a boat, and a broken boat stays in the stream as a wreck.  An LLM picks a

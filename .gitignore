@@ -12,3 +12,12 @@ runs/
 cache/
 demo/
 submission/
+
+# Local settings and secrets
+.env
+
+# Submission builds and other local output
+/*.zip
+/*.pdf
+/*.gif
+/main_single.tex
