@@ -1,8 +1,9 @@
 """Side-by-side captioned replays of final-evaluation runs, for presenting the project:  python -m analysis.demo
 
-Writes demo/NN_name.mp4 and .gif for each clip, demo/all.mp4 (the clips in a row) and demo/index.html (clips with the
-full prompts).  Everything is replayed from the logs in runs/final, so no model is needed.  Needs ffmpeg."""
-import glob, html, json, os, subprocess, textwrap
+Writes demo/NN_name.mp4 for each clip (also .gif for the official ones), demo/all.mp4 (the official clips in a row) and
+demo/index.html (all clips with the full prompts), and the same page for the web under docs/.  Everything is replayed
+from the logs in runs/final and runs/pilot2, so no model is needed.  Needs ffmpeg."""
+import glob, html, json, os, re, shutil, subprocess, textwrap
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import matplotlib
@@ -72,6 +73,92 @@ CLIPS = [
          takeaway="The LLM loses every boat. Much of the gap is commanding every 2.5 s, not every step."),
 ]
 
+# Other things tried, each against a comparison, after the official clips.  (short name, one line, what it does)
+MORE = {
+    "facts": ("LLM + facts", "Told how commands are carried out.",
+              ["The naive planner plus timing, how the autopilot steers and the top speed.", "Words only; nothing checks the plan."]),
+    "history": ("LLM + history", "Told where recent commands got each boat.",
+                ["The naive planner plus the results of its last three commands.", "Words only; nothing checks the plan."]),
+    "reasoning": ("LLM + reasoning", "Asked to think before answering.",
+                  ["The naive planner, asked to reason about movement and teamwork first.", "Words only; nothing checks the plan."]),
+    "predict": ("LLM + predict", "Says where each boat will end up, then sees.",
+                ["The model predicts each boat's next position and is shown how wrong it was.", "Words only; nothing checks the plan."]),
+    "review": ("LLM + self-review", "A second request looks for faults.",
+               ["The naive planner, then the same model is asked to find and fix faults in its own targets.", "No code checks anything."]),
+    "geometry": ("LLM + geometry only", "A view of banks and rocks per boat.", [VIEW, "Nothing checks the plan."]),
+    "checker": ("LLM + checker only", "Code reports faults; the model revises.", [CHECKER]),
+    "geometry_checker": ("LLM + geometry + checker", "One plan, checked and revised.", [VIEW, CHECKER]),
+    "geometry_sequential": ("... one boat at a time", "One request per boat, lead boat first.",
+                            ["Geometry view and checker, but each boat gets its own request and sees the targets already chosen.",
+                             "The boats still move at the same time."]),
+    "geometry_bestof_formation": ("... + formation faults", "The checker also faults poor single file.",
+                                  ["The best variant, with targets that are not in single file about 0.2 apart also reported as faults.",
+                                   "No fix is suggested."]),
+    "cautious_nofacts": ("... + probe phase", "Plans every 0.5 s for the first 2.5 s.",
+                         ["The best variant, called more often while the boats are still bunched.",
+                          "After step 25 it commands every 2.5 s as usual."]),
+    "geometry_bestof5": ("... best of 5", "Five plans instead of three.",
+                         ["The best variant with five separate plans to choose from."]),
+    "geometry_bestof_current": ("... + current readings", "Also told the water's velocity at each boat.",
+                                ["The best variant plus a reading of the current where each boat is.",
+                                 "Extra information the baseline does not get."]),
+    "geometry_bestof_strategy": ("... + strategy menu", "Picks single file, staggered release or hold.",
+                                 ["The best variant plus a short menu of named ways to organise the boats.",
+                                  "The model chooses and carries it out itself."]),
+}
+for key, (name, short, detail) in MORE.items():
+    NAMES[key], SHORT[key], DETAIL[key] = name, short, detail
+
+# (name, root of the logs, variant compared against, variant tried, title, question, verdict)
+BEST = "geometry_bestof"
+EXTRAS = [
+    ("facts", "final", "llm", "facts", "Telling it how commands work", "Does knowing how targets are carried out help?",
+     "No clear gain."),
+    ("history", "final", "llm", "history", "Showing it what happened before", "Can it learn from its last commands?",
+     "No clear gain."),
+    ("reasoning", "final", "llm", "reasoning", "Asking it to think first", "Does reasoning before answering help?",
+     "No clear gain."),
+    ("predict", "final", "llm", "predict", "Asking it to predict", "Does predicting where boats will end up help?",
+     "Slightly higher, but within the uncertainty."),
+    ("review", "pilot2", "llm", "review", "Letting it review itself", "Can the model catch its own mistakes?",
+     "No clear gain, at twice the requests (pilot)."),
+    ("geometry_vs_checker", "final", "geometry", "checker", "Geometry or checker alone", "Which piece helps by itself?",
+     "Each helps a little; together they do more."),
+    ("one_at_a_time", "final", "geometry_checker", "geometry_sequential", "Planning one boat at a time",
+     "Is it easier to plan one boat at a time?", "No clear difference."),
+    ("formation_faults", "pilot2", BEST, "geometry_bestof_formation", "Checking the formation",
+     "Does reporting poor single file tighten the line?", "No gain (pilot)."),
+    ("probe_phase", "pilot2", BEST, "cautious_nofacts", "Short cautious steps at the start",
+     "Does planning more often at the start help?", "No gain, at higher cost (pilot)."),
+    ("best_of_5", "pilot2", BEST, "geometry_bestof5", "Five plans instead of three", "Do more samples help?",
+     "No gain, at more requests (pilot)."),
+    ("current", "pilot2", BEST, "geometry_bestof_current", "Giving it the current", "Does knowing the water's push help?",
+     "Within the uncertainty (pilot)."),
+    ("strategy", "pilot2", BEST, "geometry_bestof_strategy", "A menu of strategies",
+     "Does naming ways to organise the boats help?", "No gain (pilot)."),
+]
+
+
+def arrivals(root, planner):
+    """ seed -> boats in on the stream maps, averaged over trials """
+    found = {}
+    for path in glob.glob("runs/%s/stream/%s/*.json" % (root, planner)):
+        with open(path) as f:
+            found.setdefault(int(re.search(r"seed(\d+)", path).group(1)), []).append(len(json.load(f)["docked"]))
+    return {seed: sum(v) / len(v) for seed, v in found.items()}
+
+
+def extra_clip(number, name, root, against, tried, title, tested, verdict):
+    """ A clip on a typical map: the one where both sides' first trials are closest to their averages. """
+    a, b = arrivals(root, against), arrivals(root, tried)
+    seeds = sorted(set(a) & set(b))
+    mean_a, mean_b = sum(a[s] for s in seeds) / len(seeds), sum(b[s] for s in seeds) / len(seeds)
+    first = lambda planner, seed: len(load_log("stream", planner, seed, root)["docked"])
+    seed = min(seeds, key=lambda s: (abs(first(against, s) - mean_a) + abs(first(tried, s) - mean_b), s))
+    return dict(name=name, root=root, map=("stream", seed), planners=(against, tried),
+                title="%d. %s" % (number, title), tested=tested,
+                takeaway="%s Average over %d maps: %.2f vs %.2f boats." % (verdict, len(seeds), mean_a, mean_b))
+
 
 def font(size, bold=False):
     return ImageFont.truetype(os.path.join(FONTS, "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"), size)
@@ -86,8 +173,8 @@ def write(draw, xy, words, size, colour=INK, bold=False, width=None, centre=Fals
     return y
 
 
-def load_log(variant, planner, seed):
-    path = sorted(glob.glob("runs/final/%s/%s/*seed%d.json" % (variant, planner, seed)))[0]
+def load_log(variant, planner, seed, root="final"):
+    path = sorted(glob.glob("runs/%s/%s/%s/*seed%d.json" % (root, variant, planner, seed)))[0]
     with open(path) as f:
         return json.load(f)
 
@@ -170,9 +257,9 @@ def ffmpeg(*args):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args], check=True)
 
 
-def render(clip, stem):
+def render(clip, stem, gif=True):
     variant, seed = clip["map"]
-    panels = [Panel(p, load_log(variant, p, seed)) for p in clip["planners"]]
+    panels = [Panel(p, load_log(variant, p, seed, clip.get("root", "final"))) for p in clip["planners"]]
     video = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
                               "%dx%d" % (WIDTH, HEIGHT), "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt",
                               "yuv420p", "-crf", "23", stem + ".mp4"], stdin=subprocess.PIPE)
@@ -187,41 +274,56 @@ def render(clip, stem):
     video.stdin.close()
     if video.wait():
         raise RuntimeError("ffmpeg failed on " + stem)
+    if not gif:
+        return
     ffmpeg("-i", stem + ".mp4", "-vf", "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
            stem + ".gif")
 
 
-def page(stems):
+def section(clip, stem, prefix):
+    video = prefix + os.path.basename(stem) + ".mp4"
+    sides = "".join("<li><b>%s</b><ul>%s</ul></li>" % (NAMES[p], "".join("<li>%s</li>" % html.escape(d) for d in DETAIL[p]))
+                    for p in clip["planners"])
+    return ("<h3>%s</h3><p><b>Tested:</b> %s</p><ul>%s</ul><video src='%s' controls muted loop playsinline "
+            "preload=metadata></video><p><b>%s</b></p><p>Map: %s, seed %d.</p>" % (
+                html.escape(clip["title"]), html.escape(clip["tested"]), sides, video, html.escape(clip["takeaway"]),
+                *clip["map"]))
+
+
+def page(path, official, others, prefix=""):
     prompts = [("Naive LLM (the whole instruction)", NAIVE),
                ("Improved variants (instruction)", TASK),
                ("Known problems, added in clip 2", PROBLEMS),
                ("Checker revision (instruction, with the faults found)", REVISE)]
-    out = ["<!doctype html><meta charset=utf-8><title>LLM fleet demo</title><style>body{font:16px/1.5 sans-serif;"
-           "max-width:980px;margin:auto;padding:20px}img{width:100%%}pre{white-space:pre-wrap;background:#f2f4f7;"
-           "padding:12px}</style><h1>LLM-guided boat convoy: demo clips</h1>"]
-    for clip, stem in zip(CLIPS, stems):
-        out.append("<h2>%s</h2><p><b>Tested:</b> %s</p><ul>%s</ul><img src='%s.gif'><p><b>%s</b></p><p>Map: %s, seed %d."
-                   " <a href='%s.mp4'>Video</a></p>" % (
-                       html.escape(clip["title"]), html.escape(clip["tested"]),
-                       "".join("<li><b>%s</b><ul>%s</ul></li>" % (NAMES[p], "".join("<li>%s</li>" % html.escape(d) for d in DETAIL[p]))
-                               for p in clip["planners"]),
-                       os.path.basename(stem), html.escape(clip["takeaway"]), *clip["map"], os.path.basename(stem)))
+    out = ["<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+           "<title>LLM fleet demo</title><style>body{font:16px/1.5 sans-serif;max-width:980px;margin:auto;padding:20px}"
+           "video{width:100%}pre{white-space:pre-wrap;background:#f2f4f7;padding:12px}</style>"
+           "<h1>LLM-guided boat convoy: demo clips</h1><h2>Main results</h2>"]
+    out += [section(clip, stem, prefix) for clip, stem in official]
+    out.append("<h2>Other things we tried</h2><p>Each map is chosen to be typical: the result shown is the closest to "
+               "the average of the two planners compared, not a best case.  Clips marked (pilot) come from development "
+               "runs on 10 or 20 maps with one trial each.</p>")
+    out += [section(clip, stem, prefix) for clip, stem in others]
     out.append("<h2>Prompts</h2>" + "".join("<h3>%s</h3><pre>%s</pre>" % (t, html.escape(p)) for t, p in prompts))
-    with open("demo/index.html", "w") as f:
+    with open(path, "w") as f:
         f.write("".join(out))
 
 
 if __name__ == "__main__":
     pygame.init()
-    os.makedirs("demo", exist_ok=True)
-    stems = []
-    for number, clip in enumerate(CLIPS, 1):
-        stems.append("demo/%02d_%s" % (number, clip["name"]))
-        render(clip, stems[-1])
-        print("saved", stems[-1])
+    os.makedirs("demo", exist_ok=True), os.makedirs("docs/clips", exist_ok=True)
+    clips = CLIPS + [extra_clip(len(CLIPS) + 1 + i, *extra) for i, extra in enumerate(EXTRAS)]
+    done = []
+    for number, clip in enumerate(clips, 1):
+        stem = "demo/%02d_%s" % (number, clip["name"])
+        render(clip, stem, gif=number <= len(CLIPS))
+        shutil.copy(stem + ".mp4", "docs/clips/")
+        done.append((clip, stem))
+        print("saved", stem, clip["map"], clip["takeaway"], flush=True)
     with open("demo/list.txt", "w") as f:
-        f.write("".join("file '%s.mp4'\n" % os.path.basename(s) for s in stems))
+        f.write("".join("file '%s.mp4'\n" % os.path.basename(stem) for _, stem in done[:len(CLIPS)]))
     ffmpeg("-f", "concat", "-safe", "0", "-i", "demo/list.txt", "-c", "copy", "demo/all.mp4")
     os.remove("demo/list.txt")
-    page(stems)
-    print("saved demo/all.mp4 and demo/index.html")
+    page("demo/index.html", done[:len(CLIPS)], done[len(CLIPS):])
+    page("docs/index.html", done[:len(CLIPS)], done[len(CLIPS):], "clips/")
+    print("saved demo/index.html and docs/index.html")

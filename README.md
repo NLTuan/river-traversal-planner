@@ -6,7 +6,8 @@ target point for each boat, a simple controller drives the boats there, and MPE2
 
 ## Demos
 
-The clips with their full explanations and prompts are also on one page with play and pause controls: open
+The clips with their full explanations and prompts are also on one page with play and pause controls, followed by
+clips of the other things we tried: open
 `docs/index.html` from a clone, or https://nltuan.github.io/river-traversal-planner/ once GitHub Pages is switched on.
 
 Recorded runs replayed side by side at about 3.4x real time, with the same model (Qwen4 `35b-a3b-q4_K_M`) in every LLM
