@@ -6,6 +6,9 @@ target point for each boat, a simple controller drives the boats there, and MPE2
 
 ## Demos
 
+The clips with their full explanations and prompts are also on one page with play and pause controls: open
+`docs/index.html` from a clone, or https://nltuan.github.io/river-traversal-planner/ once GitHub Pages is switched on.
+
 Recorded runs replayed side by side at about 3.4x real time, with the same model (Qwen4 `35b-a3b-q4_K_M`) in every LLM
 panel.  Each clip is an example picked to show one point; the averages are over 25 maps.  "Best" below means
 geometry view + checker + best of 3.
