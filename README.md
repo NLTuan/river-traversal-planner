@@ -63,6 +63,7 @@ report and the demo clips are in `analysis/`.
 | `analysis/plots.py`, `fleet/viz.py` | quick charts and plots from run logs |
 | `analysis/demo.py` | captioned side-by-side videos and GIFs of logged runs, for presentations -> `demo/` |
 | `fleet/view.py` | stream display for live runs, replays and GIFs |
+| `interesting_plots/` | extra pictures, such as the map coordinates the model is given, with the scripts that draw them |
 
 ## Install and run
 
